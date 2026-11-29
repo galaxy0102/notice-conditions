@@ -10,8 +10,9 @@ from datetime import date
 
 import streamlit as st
 
-from app import motion, officer, region_picker, tab_hunt, tab_upload
+from app import cache_view, motion, officer, region_picker, tab_hunt, tab_upload
 from core import ordinances
+from core.notices import load_notices, notice_label, notices_for
 from core.ordinances import OrdinanceConditions
 
 HERO = """
@@ -29,6 +30,20 @@ def _go(section: str) -> None:
     st.session_state["stage"] = "work"
     st.session_state["screen"] = section
     st.rerun()
+
+
+def _go_buildings(sgg: str, notice_id: str | None = None) -> None:
+    """저장된 공고가 있으면 검색·검수 없이 건물 조회 화면으로 간다."""
+    region_picker.select(sgg, all_dongs=True)
+    if notice_id:
+        st.session_state["pending_notice"] = ([sgg], notice_id)
+    _go("region")
+
+
+def saved_for(sgg: str | None):
+    if not sgg:
+        return []
+    return notices_for(sgg, load_notices())
 
 
 def _bound(v, b: str, unit: str) -> str:
@@ -233,6 +248,15 @@ def _region_panel() -> None:
         tab_hunt.search(reg.sigungu_cd, reg.label, date.today(), o is not None)
     res = tab_hunt.result(reg.sigungu_cd)
     if res is None:
+        saved = saved_for(reg.sigungu_cd)
+        if saved:
+            st.info(f"이 지역에 저장된 공고 {len(saved)}건이 있습니다. 검색·검수 없이 건물 조회로 갈 수 있습니다.")
+            _start_row(
+                bool(reg.bjdong_cds),
+                f"저장된 공고 {len(saved)}건 · {reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳.",
+                "읍·면·동을 하나 이상 고르거나 '전체'를 켜세요.",
+                reg.sigungu_cd,
+            )
         return
 
     st.markdown(f"##### ① {reg.label} · 조례와 공고 조건")
@@ -282,10 +306,33 @@ def _upload_panel() -> None:
     _start_row(reg.ready and bool(reg.bjdong_cds), f"{reg.label} · 읍·면·동 {len(reg.bjdong_cds)}곳.", "지역을 먼저 고르세요.")
 
 
+def _saved_notice_shortcut() -> None:
+    """로그인한 관할에 data/notices 공고가 있으면 바로 건물 조회로 갈 수 있다."""
+    session = officer.get()
+    if not session:
+        return
+    saved = saved_for(session["lawd_cd"])
+    if not saved:
+        return
+    with st.container(border=True):
+        st.markdown(f"**저장된 공고 {len(saved)}건** · {session['jurisdiction_name']}")
+        today = date.today()
+        for n in saved[:5]:
+            st.caption("· " + notice_label(n, today))
+        if len(saved) > 5:
+            st.caption(f"외 {len(saved) - 5}건")
+        if st.button("저장된 공고로 건물 조회 →", type="primary", key="home-start-saved"):
+            _go_buildings(session["lawd_cd"], saved[0].notice_id)
+
+
 def render() -> None:
     st.markdown(HERO, unsafe_allow_html=True)
-    with st.expander("지자체 담당자 로그인 / 관할 구청 선택", expanded=not officer.get()):
+    with st.container(border=True):
         officer.render(st, key_prefix="home-officer")
+    session = officer.get()
+    if session:
+        cache_view.render(session["lawd_cd"], label=session["jurisdiction_name"], key_prefix="home-cache")
+    _saved_notice_shortcut()
     motion.step_bar("home")
     mode = choice_buttons()
     if mode == "region":

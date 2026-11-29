@@ -108,6 +108,24 @@ def _to_row(r: sqlite3.Row) -> CacheRow:
     )
 
 
+def list_by_lawd(lawd_cd: str, *, path: Path | str | None = None, limit: int = 500) -> list[CacheRow]:
+    """관할(LAWD_CD)로 캐시된 건물. 최근 저장순."""
+    code = "".join(c for c in (lawd_cd or "") if c.isdigit())
+    if len(code) != 5:
+        return []
+    with connect(path) as conn:
+        cur = conn.execute(
+            """
+            select * from building_cache
+            where lawd_cd = ?
+            order by rowid desc
+            limit ?
+            """,
+            (code, limit),
+        )
+        return [_to_row(r) for r in cur.fetchall()]
+
+
 def get(lawd_cd: str, address: str, *, path: Path | str | None = None) -> CacheRow | None:
     addr = normalize_address(address)
     with connect(path) as conn:
@@ -266,8 +284,6 @@ def _live_row(
     upsert_from_title_df(lawd_cd, result.df, path=path)
     records = result.df.to_dict(orient="records")
     match = next((r for r in records if _row_matches(r, address)), None)
-    if match is None and records:
-        match = records[0]
     if match is None:
         return None, calls
     row = from_title_row(lawd_cd, match)

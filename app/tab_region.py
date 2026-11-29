@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from app import officer
+from app import cache_view, officer
 from app.state import Ctx
 from core import building_api
 from core.building_cache import search_building, upsert_from_title_df
@@ -154,12 +154,15 @@ def _building_lookup(ctx: Ctx) -> None:
         return
     lawd = session["lawd_cd"]
     st.caption(f"로그인 관할 {session['jurisdiction_name']} (LAWD_CD {lawd}) · 시군구 {ctx.sigungu_cd}")
-    q = st.text_input("주소", placeholder=f"예: {session['jurisdiction_name']} ○○동 12-3", key="building-q")
+    cache_view.render(lawd, label=session["jurisdiction_name"], key_prefix="region-cache")
+    st.text_input("주소", placeholder=f"예: {session['jurisdiction_name']} ○○동 12-3", key="building-q")
     if st.button("건물 조회", key="building-search"):
+        q = str(st.session_state.get("building-q") or "").strip()
         try:
             found = search_building(lawd, q)
         except ValueError as e:
             st.error(str(e))
+            st.session_state.pop("building_lookup", None)
         else:
             st.session_state["building_lookup"] = found.as_dict()
     hit = st.session_state.get("building_lookup")
@@ -167,21 +170,22 @@ def _building_lookup(ctx: Ctx) -> None:
         return
     _lookup_badge(hit["source"])
     row = hit["row"]
-    st.table(
-        pd.DataFrame(
-            {
-                "항목": ["주소", "경과연수", "지상 층수", "연면적(㎡)", "주용도", "구조", "저장시각"],
-                "값": [
-                    row["address"],
-                    row["building_age"] if row["building_age"] is not None else "(없음)",
-                    row["total_floors"] if row["total_floors"] is not None else "(없음)",
-                    row["total_area"] if row["total_area"] is not None else "(없음)",
-                    row["main_purpose"] or "(없음)",
-                    row["structure"] or "(없음)",
-                    row["created_at"],
-                ],
-            }
-        )
+    st.markdown(f"**조회한 주소** {row['address']}")
+    if hit.get("mocked"):
+        st.caption("대장에서 이 주소를 찾지 못해 모의 값입니다. 동·번지를 포함해 다시 입력해 보세요.")
+    vals = [
+        row["address"],
+        "없음" if row["building_age"] is None else f"{row['building_age']}년",
+        "없음" if row["total_floors"] is None else f"{row['total_floors']}층",
+        "없음" if row["total_area"] is None else f"{row['total_area']}㎡",
+        row["main_purpose"] or "없음",
+        row["structure"] or "없음",
+        str(row["created_at"] or ""),
+    ]
+    st.dataframe(
+        pd.DataFrame({"항목": ["주소", "경과연수", "지상 층수", "연면적(㎡)", "주용도", "구조", "저장시각"], "값": vals}),
+        hide_index=True,
+        width="stretch",
     )
 
 

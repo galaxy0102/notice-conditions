@@ -38,8 +38,22 @@ def _login(session: dict, apply_region: bool) -> None:
         region_picker.select(session["lawd_cd"])
 
 
+def _full_name(sido: str, display: str) -> str:
+    if not display or display == sido:
+        return sido
+    return f"{sido} {display}"
+
+
+def _default_index(options: list[str], wanted: str, fallback: str | None = None) -> int:
+    if wanted in options:
+        return options.index(wanted)
+    if fallback and fallback in options:
+        return options.index(fallback)
+    return 0
+
+
 def render(container, *, key_prefix: str, apply_region: bool = True) -> dict | None:
-    """로그인 폼. 성공 시 officer_session을 남기고, apply_region이면 지역 선택에 LAWD_CD를 넣는다."""
+    """로그인. 시·도·구·군 선택으로 LAWD_CD를 자동 지정하고 officer_session에 저장한다."""
     box = container
     session = get()
     box.markdown("**지자체 담당자 로그인 / 관할 구청 선택**")
@@ -55,20 +69,35 @@ def render(container, *, key_prefix: str, apply_region: bool = True) -> dict | N
         return session
 
     officer_id = box.text_input("담당자 ID", key=f"{key_prefix}-id", placeholder="예: jongno-safety-01")
-    jurisdiction = box.text_input(
-        "관할 지자체명",
-        key=f"{key_prefix}-name",
-        value="서울특별시 종로구",
-        placeholder="예: 서울특별시 종로구",
+
+    box.markdown("**관할 지자체명**")
+    sidos = regions.list_sido()
+    if not sidos:
+        box.error("법정동코드 목록을 읽지 못했습니다.")
+        return None
+    sido = box.selectbox(
+        "시·도",
+        sidos,
+        index=_default_index(sidos, "서울특별시"),
+        key=f"{key_prefix}-sido",
     )
-    lawd = box.text_input(
-        "법정동코드 (LAWD_CD)",
-        key=f"{key_prefix}-lawd",
-        value="11110",
-        placeholder="예: 11110",
+    items = regions.list_sigungu(sido)
+    if not items:
+        box.warning("이 시·도에 선택할 시·군·구가 없습니다.")
+        return None
+    displays = [d for _, d in items]
+    display = box.selectbox(
+        "시·군·구",
+        displays,
+        index=_default_index(displays, "종로구", displays[0]),
+        key=f"{key_prefix}-sgg-{sido}",
     )
+    lawd_cd = next(c for c, d in items if d == display)
+    jurisdiction_name = _full_name(sido, display)
+    box.info(f"💡 자동 적용된 관할 코드: {lawd_cd}")
+
     if box.button("로그인", key=f"{key_prefix}-login", type="primary"):
-        parsed = parse(officer_id, jurisdiction, lawd)
+        parsed = parse(officer_id, jurisdiction_name, lawd_cd)
         if isinstance(parsed, str):
             box.error(parsed)
         else:

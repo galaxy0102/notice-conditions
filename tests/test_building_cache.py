@@ -10,6 +10,7 @@ from core.building_cache import (
     BuildingSearchResult,
     connect,
     get,
+    list_by_lawd,
     mock_row,
     search_building,
     upsert,
@@ -69,6 +70,18 @@ def test_schema_and_unique(tmp_path):
     assert n == 1
 
 
+def test_list_by_lawd_recent_first(tmp_path):
+    db = tmp_path / "c.db"
+    upsert(mock_row("11110", "서울특별시 종로구 청운동 1"), path=db)
+    upsert(mock_row("11110", "서울특별시 종로구 청운동 2"), path=db)
+    upsert(mock_row("11680", "서울특별시 강남구 역삼동 1"), path=db)
+    rows = list_by_lawd("11110", path=db)
+    assert [r.address for r in rows] == [
+        "서울특별시 종로구 청운동 2",
+        "서울특별시 종로구 청운동 1",
+    ]
+
+
 def test_cache_hit_skips_api(tmp_path):
     db = tmp_path / "c.db"
     calls: list = []
@@ -79,6 +92,15 @@ def test_cache_hit_skips_api(tmp_path):
     second = search_building("11110", addr, path=db, fetch_dong=fake_fetch(title_df(addr), calls))
     assert second.source == "cache" and second.api_calls == 0
     assert calls == ["10100"]  # 두 번째는 fetch를 안 탐
+
+
+def test_unmatched_address_does_not_use_first_dong_row(tmp_path):
+    db = tmp_path / "c.db"
+    q = "서울특별시 종로구 청운동 99-1"
+    r = search_building("11110", q, path=db, fetch_dong=fake_fetch(title_df("서울특별시 종로구 청운동 12-3")))
+    assert r.row.address == q
+    assert r.mocked
+    assert r.row.main_purpose == "단독주택"  # 모의 값. 대장 12-3 건물의 용도를 쓰지 않음
 
 
 def test_api_failure_caches_mock(tmp_path):
