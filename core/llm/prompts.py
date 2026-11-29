@@ -59,6 +59,10 @@ TONE_INSTRUCTIONS = {
     "elder": "어르신도 쉽게 읽도록 짧은 문장, 쉬운 말, 존댓말. 어려운 행정 용어는 풀어 쓴다.",
     "official": "구청이 보내는 공식 행정문서 형식(수신·제목·번호 매긴 본문). 정중하고 간결하게.",
     "sms": "알림톡·문자용으로 아주 짧게. 핵심(대상 가능성, 신청 기간, 문의처)만.",
+    "friendly": "이웃에게 권하듯 친근하고 부드러운 존댓말. 점검을 받으면 좋은 점을 짧게 알려 준다.",
+    "brief": "핵심만 항목별로 짧게 정리한 안내문. 인사말은 한 문장.",
+    "sms_easy": "어르신이 읽기 쉬운 짧은 문자. 쉬운 말, 대상 가능성과 신청 기간, 문의처.",
+    "sms_short": "가장 짧은 문자. 한두 문장.",
 }
 
 TEMPLATE_SYSTEM = """너는 구청 건축안전센터의 안내문 '틀'을 쓰는 도우미다.
@@ -75,9 +79,11 @@ TEMPLATE_SYSTEM = """너는 구청 건축안전센터의 안내문 '틀'을 쓰�
 6. 틀 본문만 출력한다. 설명이나 코드 블록 표시는 쓰지 않는다."""
 
 
-def template_prompt(tone: str, notice_fields: dict[str, str]) -> str:
+def template_prompt(tone: str, notice_fields: dict[str, str], request: str = "") -> str:
     """LLM 입력: 공고 조건(접수기간, 신청방법, 접수처, 문의처, 제출서류)과 말투 지시뿐. 건물 데이터는 넣지 않는다."""
     lines = [f"말투: {TONE_INSTRUCTIONS[tone]}", "참고할 공고 정보(값을 틀에 직접 쓰지 말고 자리표시자를 쓸 것):"]
     for k in ("접수기간", "신청방법", "접수처", "문의처", "제출서류"):
         lines.append(f"- {k}: {notice_fields.get(k) or '(공고에 없음)'}")
+    if request.strip():
+        lines.append(f"담당자의 추가 요청(위 규칙과 어긋나면 규칙을 따른다): {request.strip()}")
     return "\n".join(lines)
