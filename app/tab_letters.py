@@ -13,8 +13,6 @@ from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
 from core.llm import factory
 from core.pipeline import RegionResult
 
-EMAIL_TONES = ["official", "elder"]
-
 
 def _kept(widget, label: str, key: str, default, options=None, **kw):
     """다른 화면에 다녀와도 필터 값이 남게 따로 보관한다(Streamlit은 안 그린 위젯의 값을 지운다)."""
@@ -45,39 +43,49 @@ def _priority_card(ctx: Ctx) -> None:
         st.caption("대장으로 확인되는 항목만 아래 조건으로 적용하세요. 나머지는 담당자 확인이 필요합니다.")
 
 
+def _rule(ctx: Ctx, base: pd.DataFrame, name: str) -> targets.Rule:
+    kind = targets.FIELDS[name][1]
+    r = targets.Rule(name)
+    with st.container(border=True):
+        left, right = st.columns([3, 1], vertical_alignment="bottom")
+        with left:
+            if kind == "choice":
+                n = targets.counts(base, name)
+
+                def shown(v: str) -> str:
+                    if name == "읍·면·동":
+                        label = ctx.bjdong_names.get(v, v)
+                    elif name == "확인필요 사유":
+                        label = REASON_TEXT.get(v, v)
+                    else:
+                        label = v
+                    return f"{label} ({n.get(v, 0):,})"
+
+                r.values = _kept(st.multiselect, name, f"v-{name}", [], options=list(n), format_func=shown)
+            elif kind == "number":
+                a, b = st.columns(2)
+                with a:
+                    r.low = _kept(st.number_input, f"{name} 최소", f"lo-{name}", None, min_value=0.0, placeholder="제한 없음")
+                with b:
+                    r.high = _kept(st.number_input, f"{name} 최대", f"hi-{name}", None, min_value=0.0, placeholder="제한 없음")
+            else:
+                r.text = _kept(st.text_input, f"{name}에 포함된 글자(쉼표로 여러 개)", f"t-{name}", "")
+        with right:
+            r.exclude = _kept(st.checkbox, "해당 건물 빼기", f"x-{name}", False)
+    return r
+
+
 def _filters(ctx: Ctx, df: pd.DataFrame) -> targets.Filters:
     status = _kept(
         st.multiselect, "판정 상태", "statuses", [CANDIDATE], options=list(targets.SENDABLE), format_func=STATUS_LABEL.get
     )
     f = targets.Filters(statuses=status)
     base = df[df["status"].isin(status)]
-    with st.expander("조건 더 좁히기"):
-        if NEEDS_CHECK in status:
-            codes = sorted({c for cs in base["check_reasons"] for c in (cs or [])})
-            f.reasons = _kept(
-                st.multiselect, "확인필요 사유(비우면 전부)", "reasons", [], options=codes,
-                format_func=lambda c: REASON_TEXT.get(c, c),
-            )
-        a, b = st.columns(2)
-        with a:
-            dongs = sorted({d for d in targets.column(base, "bjdongCd") if d})
-            f.dongs = _kept(
-                st.multiselect, "읍·면·동", "dongs", [], options=dongs, format_func=lambda d: ctx.bjdong_names.get(d, d)
-            )
-            f.uses = _kept(
-                st.multiselect, "주용도", "uses", [], options=sorted(set(targets.column(base, "mainPurpsCdNm")) - {""})
-            )
-            f.structures = _kept(
-                st.multiselect, "주구조", "structures", [], options=sorted(set(targets.column(base, "strctCdNm")) - {""})
-            )
-            f.address = _kept(st.text_input, "주소·건물명에 포함된 글자", "address", "")
-        with b:
-            f.max_floors = _kept(st.number_input, "지상층수 이하 (0=제한 없음)", "max_floors", 0, min_value=0, max_value=100)
-            f.min_area = _kept(st.number_input, "연면적 ㎡ 이상 (0=제한 없음)", "min_area", 0.0, min_value=0.0)
-            f.max_area = _kept(st.number_input, "연면적 ㎡ 이하 (0=제한 없음)", "max_area", 0.0, min_value=0.0)
-            f.exclude_collective = _kept(st.checkbox, "집합건물 제외", "collective", False)
-            if f.max_floors or f.min_area or f.max_area:
-                st.caption("층수·면적이 대장에 없는 건물은 해당 조건을 켜면 빠집니다.")
+    names = _kept(
+        st.multiselect, "필터할 항목 추가", "fields", [], options=list(targets.FIELDS),
+        placeholder="엑셀의 열 필터처럼, 거를 항목을 고르세요",
+    )
+    f.rules = [_rule(ctx, base, name) for name in names]
     # 지도에서 고른 건물 중 지금 조회 결과에 있는 것만(다른 지역에서 고른 것은 무시)
     pins = set(st.session_state.get("letter_pins", set())) & set(targets.column(df, targets.PK))
     if pins and _kept(st.checkbox, f"지도에서 추가한 건물만 ({len(pins)}건)", "pins", True):
@@ -138,23 +146,105 @@ def _picker(rows: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def _template(ctx: Ctx, tone: str) -> str:
-    """공고·말투별 1회만 LLM을 부르고 세션에 캐시. 입력은 공고 조건과 말투뿐(건물 데이터 없음)."""
-    stt = factory.status("write")
-    cache: dict = st.session_state.setdefault("templates", {})
-    key = (ctx.notice.notice_id if ctx.notice else "-", ctx.notice_edited, tone, stt.name, stt.model)
-    regen = st.button(
-        "문구 재생성", key=f"regen-{tone}",
-        help=f"같은 공고·말투로 틀만 다시 만듭니다({stt.label})." + (" 샘플 모드에서는 내장 틀입니다." if stt.is_mock else ""),
+def _set_template(method: str, text: str, source: str) -> None:
+    """편집창 내용을 새 글로 바꾼다."""
+    store: dict = st.session_state.setdefault("letter_templates", {})
+    rev = store.get(method, {}).get("rev", 0) + 1
+    store[method] = {"text": letters.editable(text), "source": source, "rev": rev}
+
+
+def _load_builtin(method: str) -> None:
+    tone = st.session_state[f"tone-{method}"]
+    _set_template(method, letters.BUILTIN[tone], f"기본 틀 · {letters.TONES[tone]}")
+
+
+def _load_file(method: str) -> None:
+    up = st.session_state.get(f"upload-{method}")
+    if up is None:
+        return
+    raw = up.getvalue()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp949", errors="replace")
+    _set_template(method, text, f"불러온 파일 · {up.name}")
+
+
+def _ask_ai(ctx: Ctx, method: str) -> None:
+    tone = st.session_state[f"tone-{method}"]
+    request = st.session_state.get(f"request-{method}", "")
+    with st.spinner("AI가 문구를 만드는 중"):
+        text, error, used = letters.draft_template_llm(ctx.notice, tone, factory.get_provider("write"), request)
+    if error:
+        st.error(f"AI 문구를 만들지 못했습니다: {error}")
+    elif not used:
+        st.info("지금은 샘플 모드라 AI를 부르지 않았습니다. 아래 키 설정을 확인하세요.")
+    else:
+        _set_template(method, text, "AI 초안")
+        st.session_state.get("letter_templates")[method]["request"] = request
+
+
+def _insert(method: str) -> None:
+    item = st.session_state[f"insert-{method}"]
+    cur = st.session_state["letter_templates"][method]["text"]
+    _set_template(method, f"{cur} {{{item}}}", "직접 수정")
+
+
+def _editor(ctx: Ctx, method: str) -> str | None:
+    """틀 고르기 → (선택) AI 생성 → 직접 수정. 쓸 수 있으면 틀을, 문제가 있으면 None."""
+    tones = letters.SMS_TONES if method == targets.SMS else letters.EMAIL_TONES
+    store: dict = st.session_state.setdefault("letter_templates", {})
+    if f"tone-{method}" not in st.session_state:
+        st.session_state[f"tone-{method}"] = st.session_state.get(f"tone-saved-{method}", tones[0])
+    st.selectbox(
+        "기본 틀 고르기", tones, format_func=letters.TONES.get, key=f"tone-{method}", on_change=_load_builtin, args=(method,)
     )
-    if regen or key not in cache:
-        with st.spinner("안내문 틀 만드는 중"):
-            cache[key] = letters.make_template_llm(ctx.notice, tone, factory.get_provider("write"))
-    template, warns, from_llm = cache[key]
-    for w in warns:
-        st.warning(w)
-    st.caption("안내문 틀: " + ("AI가 만든 틀(빠진 항목 검사 통과)" if from_llm else "기본 틀"))
-    return template
+    st.session_state[f"tone-saved-{method}"] = st.session_state[f"tone-{method}"]
+    if method not in store:
+        _load_builtin(method)
+
+    stt = factory.status("write")
+    with st.expander("AI로 문구 만들기"):
+        st.text_area(
+            "원하는 방향(선택)", key=f"request-{method}", height=80,
+            placeholder="예: 어르신이 읽기 쉽게, 무료라는 점을 앞에, 세 문장 이내",
+        )
+        st.caption("AI에는 공고의 접수 정보와 위 요청만 보냅니다. 요청에 이름·연락처를 적지 마세요.")
+        if stt.is_mock:
+            st.warning(f"샘플 모드입니다({stt.reason}). .env에 AI 설정을 넣고 앱을 다시 켜면 쓸 수 있습니다.")
+        if st.button("AI로 만들기", key=f"ai-{method}", disabled=stt.is_mock):
+            _ask_ai(ctx, method)
+
+    cur = store[method]
+    st.caption(f"현재 문구: {cur['source']}")
+    key = f"edit-{method}-{cur['rev']}"
+    if key not in st.session_state:
+        st.session_state[key] = cur["text"]
+    text = st.text_area(
+        "문구 직접 수정 (고친 뒤 Ctrl+Enter 또는 바깥 클릭)", key=key, height=120 if method == targets.SMS else 360
+    )
+    if text != cur["text"]:
+        cur.update(text=text, source="직접 수정")
+    a, b = st.columns([3, 1], vertical_alignment="bottom")
+    a.selectbox(
+        "건물마다 바뀌는 항목", [*letters.BUILDING_PLACEHOLDERS, *letters.NOTICE_PLACEHOLDERS, letters.STATUS_PLACEHOLDER],
+        key=f"insert-{method}", help="{ } 로 감싼 항목은 건물·공고 값으로 바뀝니다.",
+    )
+    b.button("끝에 넣기", key=f"insert-run-{method}", on_click=_insert, args=(method,))
+    with st.expander("내 틀 저장·불러오기"):
+        st.download_button(
+            "지금 문구를 파일로 저장", cur["text"].encode("utf-8-sig"),
+            file_name=f"안내문틀_{targets.METHOD_LABEL[method]}.txt", mime="text/plain", on_click="ignore",
+            key=f"save-{method}",
+        )
+        st.file_uploader("저장한 틀 불러오기(.txt)", type=["txt"], key=f"upload-{method}", on_change=_load_file, args=(method,))
+
+    errors, notes = letters.check_edited(cur["text"])
+    for n in notes:
+        st.warning(n)
+    for e in errors:
+        st.error(e)
+    return None if errors else cur["text"]
 
 
 def render(ctx: Ctx, res: RegionResult | None) -> None:
@@ -207,15 +297,17 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             continue
         with st.container(border=True):
             st.markdown(f"**{label} 안내문**")
-            if method == targets.SMS:
-                tone = "sms"
-            else:
-                tone = st.radio("말투", EMAIL_TONES, format_func=letters.TONES.get, horizontal=True, key="email-tone")
-            template = _template(ctx, tone)
+            template = _editor(ctx, method)
+            if template is None:
+                st.caption("위 문제를 고치면 미리보기와 내려받기가 열립니다.")
+                continue
             ready[method] = template
-            with st.expander("틀 보기(자리표시자 포함)"):
-                st.code(template, language=None)
-            preview = targets.sendable_body(template, group.iloc[0].to_dict(), ctx.notice, ctx.eval_date)
+            i = 0
+            if len(group) > 1:
+                i = st.number_input(
+                    f"미리 볼 건물 순번(1~{len(group):,})", 1, len(group), 1, key=f"preview-{method}-{len(group)}"
+                ) - 1
+            preview = targets.sendable_body(template, group.iloc[int(i)].to_dict(), ctx.notice, ctx.eval_date)
             st.caption("1건 미리보기")
             st.text(preview)
             if method == targets.SMS:
@@ -223,11 +315,12 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
                     targets.sendable_body(template, r, ctx.notice, ctx.eval_date) for r in group.to_dict("records")
                 ]
                 long = sum(letters.sms_kind(b) == "LMS" for b in bodies)
-                if long:
-                    st.caption(f"{len(bodies):,}건 중 {long:,}건은 90바이트를 넘어 장문(LMS)입니다.")
+                st.caption(f"이 문자는 {letters.sms_bytes(preview):,}바이트 · {len(bodies):,}건 중 장문(LMS) {long:,}건")
             if letters.MISSING in preview:
                 st.warning(f"'{letters.MISSING}' 항목이 있습니다. 공고 조건을 확인해 채운 뒤 보내세요.")
 
+    if not ready:
+        return
     st.markdown("##### 4. 내려받기")
     # 선택·문구가 바뀌면 다시 확인받는다
     seen = "|".join(f"{m}:{t}:{','.join(targets.column(by[m], targets.PK))}" for m, t in ready.items())
