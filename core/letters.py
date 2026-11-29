@@ -23,7 +23,12 @@ from docx.shared import Pt
 from core.conditions import NoticeConditions
 from core.evaluator import CANDIDATE, NEEDS_CHECK
 
-TONES = {"elder": "어르신 맞춤형", "official": "공식 행정문서형", "sms": "알림톡·SMS형"}
+TONES = {
+    "elder": "어르신 맞춤형", "official": "공식 행정문서형", "sms": "알림톡·SMS형",
+    "friendly": "친근한 안내형", "brief": "핵심 요약형", "sms_easy": "쉬운 문자", "sms_short": "짧은 문자",
+}
+SMS_TONES = ["sms", "sms_easy", "sms_short"]
+EMAIL_TONES = ["official", "elder", "friendly", "brief"]
 
 # 계획서의 자리표시자 13개 + 공고 단위 값 2개(사업명, 발신기관) + 상태별 안내 문구(판정안내)
 BUILDING_PLACEHOLDERS = ("지번주소", "도로명주소", "사용승인일", "경과연수", "주구조", "주용도", "지상층수", "연면적")
@@ -87,6 +92,39 @@ BUILTIN: dict[str, str] = {
 """ + REVIEW_LINE,
     "sms": """[{발신기관}] {지번주소} 건물은 「{사업명}」 {판정안내}. 신청 {접수기간}, 문의 {문의처}
 """ + REVIEW_LINE,
+    "friendly": """안녕하세요, {발신기관}입니다.
+
+{지번주소} 건축물 소유자(관리자)님께 「{사업명}」을 알려 드립니다.
+
+오래된 건물은 겉으로 괜찮아 보여도 살펴볼 곳이 있을 수 있습니다.
+건축물대장을 확인해 보니 이 건물은 {판정안내}.
+(사용승인일 {사용승인일}, {주구조}, {주용도})
+
+관심이 있으시면 {접수기간}에 신청해 주세요.
+- 신청 방법: {신청방법}
+- 접수처: {접수처}
+- 제출 서류: {제출서류}
+- 문의: {문의처}
+
+최종 지원 여부는 신청 후 확인과 심사를 거쳐 정해집니다.
+""" + REVIEW_LINE,
+    "brief": """[{발신기관}] 「{사업명}」 안내
+
+수신: {지번주소} 건축물 소유자(관리자)
+검토 결과: {판정안내}
+
+■ 접수기간: {접수기간}
+■ 신청방법: {신청방법}
+■ 접수처: {접수처}
+■ 제출서류: {제출서류}
+■ 문의처: {문의처}
+
+최종 지원 여부는 심사 후 정해집니다.
+""" + REVIEW_LINE,
+    "sms_easy": """[{발신기관}] 안녕하세요. {지번주소} 건물은 오래된 건물 안전점검 {판정안내}. 신청 기간 {접수기간}, 궁금하시면 {문의처}로 전화 주세요.
+""" + REVIEW_LINE,
+    "sms_short": """[{발신기관}] 「{사업명}」 {판정안내}. 문의 {문의처}
+""" + REVIEW_LINE,
 }
 
 
@@ -114,24 +152,44 @@ def make_template_llm(notice: NoticeConditions | None, tone: str, provider) -> t
     LLM 입력은 공고 조건(접수기간·신청방법·접수처·문의처·제출서류)과 말투 지시뿐이다. 건물 데이터는 넣지 않는다.
     틀 검증을 통과하지 못하거나 호출이 실패하면 내장 틀로 대체하고 경고한다.
     """
-    from core.llm import prompts, usage_log
-    from core.llm.base import LLMError, Part, doc_hash
-
-    if tone not in BUILTIN:
-        raise TemplateError(f"알 수 없는 말투: {tone}")
-    fields = notice_values(notice)
-    prompt = prompts.template_prompt(tone, fields)
-    try:
-        text, usage = provider.generate_text(prompts.TEMPLATE_SYSTEM, prompt)
-    except LLMError as e:
-        return BUILTIN[tone], [f"LLM 틀 생성 실패({e}) → 내장 틀 사용"], False
-    if getattr(provider, "name", "") != "mock":
-        usage_log.record(usage, "template", doc_hash([Part.of_text(prompt)]))
-    text = text.strip().removeprefix("```").removesuffix("```").strip()
+    text, error, used_llm = draft_template_llm(notice, tone, provider)
+    if error:
+        return BUILTIN[tone], [f"LLM 틀 생성 실패({error}) → 내장 틀 사용"], False
     problems = validate_template(text)
     if problems:
         return BUILTIN[tone], ["LLM 틀이 검증을 통과하지 못해 내장 틀을 씁니다: " + "; ".join(problems)], False
-    return text, [], getattr(provider, "name", "") != "mock"
+    return text, [], used_llm
+
+
+def draft_template_llm(notice: NoticeConditions | None, tone: str, provider, request: str = "") -> tuple[str, str, bool]:
+    """LLM 초안(검증 전). 반환: (초안, 실패 사유, 실제 LLM 사용 여부). request는 담당자가 적은 요청."""
+    from core.llm import prompts, usage_log
+    from core.llm.base import LLMError, Part, doc_hash
+
+    prompt = prompts.template_prompt(tone, notice_values(notice), request)
+    try:
+        text, usage = provider.generate_text(prompts.TEMPLATE_SYSTEM, prompt)
+    except LLMError as e:
+        return "", str(e), False
+    used = getattr(provider, "name", "") != "mock"
+    if used:
+        usage_log.record(usage, "template", doc_hash([Part.of_text(prompt)]))
+    return text.strip().removeprefix("```").removesuffix("```").strip(), "", used
+
+
+def editable(template: str) -> str:
+    """편집창에 보일 글. 담당자 검토 줄은 파일에 넣지 않으므로 감춘다."""
+    return "\n".join(l for l in template.splitlines() if "발송 전 담당자 검토" not in l).strip()
+
+
+def check_edited(body: str) -> tuple[list[str], list[str]]:
+    """담당자가 고친 틀 검사. 반환: (고쳐야 하는 문제, 확인만 하면 되는 주의)."""
+    if not body.strip():
+        return ["내용이 비어 있습니다"], []
+    errors, notes = [], []
+    for p in validate_template(body.strip() + "\n" + REVIEW_LINE):
+        (notes if p.startswith("틀 안에 직접 쓴 수치") else errors).append(p)
+    return errors, [n.replace("(자리표시자를 쓰세요)", "(모든 건물에 같은 값이 들어갑니다)") for n in notes]
 
 
 def validate_template(text: str) -> list[str]:

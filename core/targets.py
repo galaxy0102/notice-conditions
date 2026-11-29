@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -22,18 +23,39 @@ SENDABLE = (CANDIDATE, NEEDS_CHECK)
 PK = "mgmBldrgstPk"
 
 
+# 필터할 수 있는 열: 이름 → (대장 열, 종류). choice=값 고르기, number=범위, text=포함 글자
+FIELDS: dict[str, tuple[str, str]] = {
+    "읍·면·동": ("bjdongCd", "choice"),
+    "주용도": ("mainPurpsCdNm", "choice"),
+    "주구조": ("strctCdNm", "choice"),
+    "대장 구분(일반·집합)": ("regstrGbCdNm", "choice"),
+    "확인필요 사유": ("check_reasons", "choice"),
+    "지상층수": ("grndFlrCnt", "number"),
+    "연면적(㎡)": ("totArea", "number"),
+    "경과연수": ("age_years", "number"),
+    "지번주소": ("platPlc", "text"),
+    "도로명주소": ("newPlatPlc", "text"),
+    "건물명": ("bldNm", "text"),
+}
+BLANK = "(빈 값)"
+
+
+@dataclass
+class Rule:
+    """열 하나의 필터. 비어 있으면 아무것도 거르지 않는다."""
+
+    name: str  # FIELDS의 이름
+    values: list[str] = field(default_factory=list)  # choice
+    low: float | None = None  # number
+    high: float | None = None
+    text: str = ""  # text. 쉼표로 여러 개(하나라도 포함)
+    exclude: bool = False  # True면 해당하는 건물을 뺀다
+
+
 @dataclass
 class Filters:
     statuses: list[str] = field(default_factory=lambda: [CANDIDATE])
-    reasons: list[str] = field(default_factory=list)  # 확인필요 사유. 비면 전부
-    dongs: list[str] = field(default_factory=list)  # bjdongCd
-    uses: list[str] = field(default_factory=list)  # 대장 주용도
-    structures: list[str] = field(default_factory=list)  # 대장 주구조
-    max_floors: int = 0  # 0 = 제한 없음
-    min_area: float = 0.0
-    max_area: float = 0.0
-    exclude_collective: bool = False
-    address: str = ""
+    rules: list[Rule] = field(default_factory=list)  # 모두 만족해야 남는다
     pins: set[str] | None = None  # 지도에서 고른 건물만
 
 
@@ -44,27 +66,54 @@ def column(df: pd.DataFrame, name: str) -> pd.Series:
     return df[name].fillna("").astype(str).str.strip()
 
 
+def choice_values(df: pd.DataFrame, name: str) -> pd.Series:
+    """건물별 값 목록(확인필요 사유는 여러 개일 수 있다)."""
+    col = FIELDS[name][0]
+    if col == "check_reasons":
+        return df[col].map(lambda c: list(c or []) or [BLANK])
+    return column(df, col).map(lambda v: [v or BLANK])
+
+
+def counts(df: pd.DataFrame, name: str) -> dict[str, int]:
+    """값 → 건수(많은 순)."""
+    c = Counter(v for values in choice_values(df, name) for v in values)
+    return dict(sorted(c.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def _match(df: pd.DataFrame, r: Rule) -> pd.Series | None:
+    col, kind = FIELDS[r.name]
+    if kind == "choice":
+        if not r.values:
+            return None
+        wanted = set(r.values)
+        return choice_values(df, r.name).map(lambda v: bool(wanted & set(v))).astype(bool)
+    if kind == "number":
+        if r.low is None and r.high is None:
+            return None
+        num = pd.to_numeric(df[col], errors="coerce") if col in df.columns else pd.Series(float("nan"), index=df.index)
+        hit = num.notna()
+        if r.low is not None:
+            hit &= num >= r.low
+        if r.high is not None:
+            hit &= num <= r.high
+        return hit
+    words = [w.strip() for w in r.text.split(",") if w.strip()]
+    if not words:
+        return None
+    text = column(df, col)
+    return text.map(lambda t: any(w in t for w in words)).astype(bool)
+
+
 def apply(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
-    """조건에 맞는 안내 대상(지번주소 순). 값이 대장에 없는 건물은 그 수치 조건을 켜면 빠진다."""
+    """조건에 맞는 안내 대상(지번주소 순).
+
+    숫자 조건에서 '이 값만 남기기'는 대장에 값이 없는 건물을 빼고, '빼기'는 남긴다.
+    """
     out = df[df["status"].isin([s for s in f.statuses if s in SENDABLE])]
-    if f.reasons:  # 사유 필터는 확인필요 건물에만 건다(1차 후보는 사유가 없다)
-        wanted = set(f.reasons)
-        has = out["check_reasons"].map(lambda c: bool(wanted & set(c or [])))
-        out = out[(out["status"] != NEEDS_CHECK) | has.astype(bool)]
-    for name, values in (("bjdongCd", f.dongs), ("mainPurpsCdNm", f.uses), ("strctCdNm", f.structures)):
-        if values:
-            out = out[column(out, name).isin(values)]
-    if f.max_floors:
-        out = out[pd.to_numeric(out["grndFlrCnt"], errors="coerce") <= f.max_floors]
-    if f.min_area:
-        out = out[pd.to_numeric(out["totArea"], errors="coerce") >= f.min_area]
-    if f.max_area:
-        out = out[pd.to_numeric(out["totArea"], errors="coerce") <= f.max_area]
-    if f.exclude_collective:
-        out = out[column(out, "regstrGbCdNm") != "집합"]
-    if f.address.strip():
-        text = column(out, "platPlc") + " " + column(out, "newPlatPlc") + " " + column(out, "bldNm")
-        out = out[text.str.contains(f.address.strip(), regex=False)]
+    for r in f.rules:
+        hit = _match(out, r)
+        if hit is not None:
+            out = out[~hit if r.exclude else hit]
     if f.pins is not None:
         out = out[column(out, PK).isin(f.pins)]
     return out.assign(_addr=column(out, "platPlc")).sort_values("_addr", kind="stable").drop(columns="_addr").reset_index(drop=True)
