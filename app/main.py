@@ -74,4 +74,8 @@ with motion.view(stage):  # 처음 화면 → 작업 화면은 오른쪽에서, 
         work()
 
 st.divider()
-st.caption("조회 데이터는 저장되지 않습니다. 새로고침하거나 창을 닫으면 대장 조회 결과와 판정 결과가 사라집니다.")
+st.caption(
+    "담당자 로그인은 이 창의 세션(officer_session)에 남습니다. "
+    "건물 단건 조회는 data/building_cache.db에 캐시되어 같은 주소는 API를 다시 부르지 않습니다. "
+    "동 단위 판정 결과는 새로고침하면 화면에서 사라집니다."
+)

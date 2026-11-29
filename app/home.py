@@ -10,7 +10,7 @@ from datetime import date
 
 import streamlit as st
 
-from app import motion, region_picker, tab_hunt, tab_upload
+from app import motion, officer, region_picker, tab_hunt, tab_upload
 from core import ordinances
 from core.ordinances import OrdinanceConditions
 
@@ -284,6 +284,8 @@ def _upload_panel() -> None:
 
 def render() -> None:
     st.markdown(HERO, unsafe_allow_html=True)
+    with st.expander("지자체 담당자 로그인 / 관할 구청 선택", expanded=not officer.get()):
+        officer.render(st, key_prefix="home-officer")
     motion.step_bar("home")
     mode = choice_buttons()
     if mode == "region":

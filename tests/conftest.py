@@ -16,3 +16,4 @@ import pytest  # noqa: E402
 def _isolate_llm_usage_log(tmp_path, monkeypatch):
     """테스트가 실제 data/logs/llm_usage.csv에 쓰지 않도록 기본 경로를 임시 폴더로 돌린다."""
     monkeypatch.setenv("LLM_USAGE_LOG", str(tmp_path / "llm_usage_default.csv"))
+    monkeypatch.setenv("BUILDING_CACHE_DB", str(tmp_path / "building_cache.db"))

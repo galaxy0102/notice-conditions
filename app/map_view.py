@@ -23,6 +23,7 @@ from core import boundaries, geocode, regions
 from core.evaluator import STATUS_LABEL
 from core.export import result_table
 from core.ordinances import SCALE_RULE_LABEL
+from core.building_cache import upsert_from_title_df
 from core.pipeline import RegionResult, run_region
 
 COLORS = {"CANDIDATE": "#2e7d32", "NEEDS_CHECK": "#ef6c00", "ORDINANCE_ONLY": "#1565c0"}
@@ -285,6 +286,7 @@ def _dong_panel(ctx: Ctx, emd_cd: str, queried: set) -> None:
             sgg, todo, ctx.notice, ctx.ordinance, ctx.eval_date, st.session_state["raw"],
             lambda f, t: bar.progress(min(1.0, f), t),
             results_cache=st.session_state["results"], options=ctx.options, test_mode=ctx.test_mode,
+            persist=lambda s, _b, df: upsert_from_title_df(s, df),
         )
         bar.empty()
         st.session_state["queried"].setdefault(sgg, set()).update(b for b in todo if (sgg, b) in st.session_state["raw"])

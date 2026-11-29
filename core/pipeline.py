@@ -23,6 +23,7 @@ from core.ordinances import OrdinanceConditions
 
 ProgressFn = Callable[[float, str], None]  # (0~1, 안내 문구)
 FetchFn = Callable[..., "building_api.DongResult"]
+PersistFn = Callable[[str, str, "pd.DataFrame"], None]
 
 
 @dataclass
@@ -52,6 +53,7 @@ def run_region(
     options: EvalOptions | None = None,
     test_mode: bool = False,
     fetch: FetchFn | None = None,
+    persist: PersistFn | None = None,
 ) -> RegionResult:
     fetch = fetch or building_api.fetch_dong
     options = options or EvalOptions()
@@ -80,6 +82,8 @@ def run_region(
             result.failed_dongs[b] = str(e)
             continue
         raw_cache[(sigungu_cd, b)] = r.df
+        if persist:
+            persist(sigungu_cd, b, r.df)
         result.api_calls += r.api_calls
         result.warnings += [f"{b}: {w}" for w in r.warnings]
         if r.missing_fields:

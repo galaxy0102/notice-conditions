@@ -5,8 +5,10 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from app import officer
 from app.state import Ctx
 from core import building_api
+from core.building_cache import search_building, upsert_from_title_df
 from core.ordinances import SCALE_RULE_LABEL
 from core.evaluator import REASON_TEXT, STATUS_LABEL
 from core.export import ExportSummary, export_filename, result_table, to_csv_bytes, to_excel_bytes
@@ -56,6 +58,7 @@ def _run(ctx: Ctx, dongs: list[str], fetch: bool) -> RegionResult:
         options=ctx.options,
         test_mode=ctx.test_mode,
         fetch=None if fetch else _no_fetch,
+        persist=(lambda sgg, _b, df: upsert_from_title_df(sgg, df)) if fetch else None,
     )
     if bar:
         bar.empty()
@@ -135,8 +138,56 @@ def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     return _run(ctx, view, fetch=False), view
 
 
+def _lookup_badge(source: str) -> None:
+    if source == "cache":
+        st.markdown(":orange-badge[⚡ 캐시 데이터 (API 호출 0건)]")
+    else:
+        st.markdown(":blue-badge[🌐 공공데이터 API 갱신 완료]")
+
+
+def _building_lookup(ctx: Ctx) -> None:
+    """관할 LAWD_CD 기준 단건 조회 (SQLite cache-aside)."""
+    session = officer.get()
+    st.subheader("건물 단건 조회")
+    if not session:
+        st.info("왼쪽 또는 처음 화면에서 지자체 담당자로 로그인한 뒤, 관할 LAWD_CD 기준으로 조회합니다.")
+        return
+    lawd = session["lawd_cd"]
+    st.caption(f"로그인 관할 {session['jurisdiction_name']} (LAWD_CD {lawd}) · 시군구 {ctx.sigungu_cd}")
+    q = st.text_input("주소", placeholder=f"예: {session['jurisdiction_name']} ○○동 12-3", key="building-q")
+    if st.button("건물 조회", key="building-search"):
+        try:
+            found = search_building(lawd, q)
+        except ValueError as e:
+            st.error(str(e))
+        else:
+            st.session_state["building_lookup"] = found.as_dict()
+    hit = st.session_state.get("building_lookup")
+    if not hit:
+        return
+    _lookup_badge(hit["source"])
+    row = hit["row"]
+    st.table(
+        pd.DataFrame(
+            {
+                "항목": ["주소", "경과연수", "지상 층수", "연면적(㎡)", "주용도", "구조", "저장시각"],
+                "값": [
+                    row["address"],
+                    row["building_age"] if row["building_age"] is not None else "(없음)",
+                    row["total_floors"] if row["total_floors"] is not None else "(없음)",
+                    row["total_area"] if row["total_area"] is not None else "(없음)",
+                    row["main_purpose"] or "(없음)",
+                    row["structure"] or "(없음)",
+                    row["created_at"],
+                ],
+            }
+        )
+    )
+
+
 def render(ctx: Ctx) -> RegionResult | None:
     banners(ctx)
+    _building_lookup(ctx)
     if not ctx.bjdong_cds:
         st.info("왼쪽 사이드바에서 읍·면·동을 하나 이상 고르세요.")
         return None

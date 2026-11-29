@@ -12,6 +12,7 @@ __pycache__/
 # 앱 실행 중 생기는 것 (대장·좌표는 원래 디스크에 쓰지 않는다)
 data/cache/
 data/logs/
+data/building_cache.db
 outputs/
 *.xlsx
 *.docx
