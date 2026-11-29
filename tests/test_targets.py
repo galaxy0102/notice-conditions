@@ -33,15 +33,39 @@ def test_not_eligible_never_included():
     assert "4" not in pks(T.Filters(statuses=["CANDIDATE", "NEEDS_CHECK", "NOT_ELIGIBLE"]))
 
 
-def test_filters():
-    both = ["CANDIDATE", "NEEDS_CHECK"]
-    assert pks(T.Filters(max_area=200)) == ["1"]
-    assert pks(T.Filters(exclude_collective=True)) == ["1"]
-    assert pks(T.Filters(statuses=both, dongs=["10200"])) == ["3"]
-    assert pks(T.Filters(statuses=both, reasons=["FLOORS_MISSING"])) == ["2", "1"]
-    assert pks(T.Filters(address="가동 2")) == ["1"]
+def test_column_rules():
+    R, both = T.Rule, ["CANDIDATE", "NEEDS_CHECK"]
+    assert pks(T.Filters(rules=[R("연면적(㎡)", high=200)])) == ["1"]
+    assert pks(T.Filters(rules=[R("연면적(㎡)", low=200)])) == ["2"]
+    assert pks(T.Filters(rules=[R("대장 구분(일반·집합)", values=["집합"], exclude=True)])) == ["1"]
+    assert pks(T.Filters(statuses=both, rules=[R("읍·면·동", values=["10200"])])) == ["3"]
+    assert pks(T.Filters(statuses=both, rules=[R("확인필요 사유", values=["AREA_MISSING"])])) == ["3"]
+    assert pks(T.Filters(rules=[R("지번주소", text="가동 2, 없는곳")])) == ["1"]
+    assert pks(T.Filters(rules=[R("지번주소", text="가동 2", exclude=True)])) == ["2"]
+    assert pks(T.Filters(statuses=both, rules=[R("연면적(㎡)", high=200, exclude=True)])) == ["2", "3"]
+    assert pks(T.Filters(rules=[R("주용도")])) == ["2", "1"]  # 빈 조건은 거르지 않는다
     assert pks(T.Filters(pins={"2"})) == ["2"]
     assert pks(T.Filters(pins=set())) == []
+
+
+def test_counts():
+    assert T.counts(df(), "읍·면·동") == {"10100": 3, "10200": 1}
+
+
+def test_edited_template_checks():
+    ok = letters.editable(letters.BUILTIN["sms"])
+    assert "담당자 검토" not in ok and letters.check_edited(ok) == ([], [])
+    errors, notes = letters.check_edited("{판정안내} 3층 건물")
+    assert errors == [] and notes
+    assert letters.check_edited("{이름}님 {판정안내}")[0]
+    assert letters.check_edited("  ")[0]
+
+
+def test_request_goes_into_prompt():
+    from core.llm import prompts
+
+    assert "세 문장" in prompts.template_prompt("sms", {}, "세 문장")
+    assert "추가 요청" not in prompts.template_prompt("sms", {})
 
 
 def test_csv_per_method():

@@ -228,7 +228,7 @@ def test_letters_and_map_sections_use_session_result(fakes):
     assert not at.exception and not at.segmented_control
     assert any("1건 미리보기" in c.value for c in at.caption)
     assert any("문자용 CSV" in d.label for d in at.download_button)
-    assert all(d.disabled for d in at.download_button)  # 확인 체크 전에는 내려받기 잠김
+    assert all(d.disabled for d in csvs(at))  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
     assert at.segmented_control[0].value == "region"
     at.segmented_control[0].set_value("map").run()
@@ -237,26 +237,46 @@ def test_letters_and_map_sections_use_session_result(fakes):
     assert fakes == ["10100"]
 
 
+def csvs(at):
+    return [d for d in at.download_button if "용 CSV" in d.label]
+
+
 def test_letters_send_method_and_confirm(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()
     next(b for b in at.button if b.label == "모두 이메일").click().run()
-    assert [d.label for d in at.download_button] == ["이메일용 CSV (2건)"]
+    assert [d.label for d in csvs(at)] == ["이메일용 CSV (2건)"]
     next(c for c in at.checkbox if c.label.startswith("대상과 문구")).check().run()
-    assert not at.download_button[0].disabled
+    assert not csvs(at)[0].disabled
     at.multiselect(key="lf-statuses").set_value(["CANDIDATE", "NEEDS_CHECK"]).run()
     # 앞에서 고른 방법은 유지, 새로 들어온 건물은 문자. 대상이 바뀌면 다시 확인받는다
-    assert [d.label for d in at.download_button] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
-    assert all(d.disabled for d in at.download_button)
+    assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    assert all(d.disabled for d in csvs(at))
     at.button(key="step-2").click().run()
     at.button(key="step-3").click().run()
     assert at.multiselect(key="lf-statuses").value == ["CANDIDATE", "NEEDS_CHECK"]
-    assert [d.label for d in at.download_button] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
     next(b for b in at.button if b.label == "모두 해제").click().run()
-    assert not at.download_button and not at.exception
-    at.number_input(key="lf-max_area").set_value(1.0).run()
+    assert not csvs(at) and not at.exception
+    at.multiselect(key="lf-fields").set_value(["연면적(㎡)"]).run()
+    at.number_input(key="lf-hi-연면적(㎡)").set_value(1.0).run()
     assert any("조건에 맞는 건물이 없습니다" in i.value for i in at.info) and not at.exception
     assert fakes == ["10100"]
+
+
+def test_letters_edit_template(fakes):
+    at = run_query(open_work())
+    at.button(key="step-3").click().run()
+    box = lambda: next(t for t in at.text_area if t.key.startswith("edit-SMS"))
+    box().input("직접 쓴 안내 {지번주소} {판정안내}").run()
+    assert any(t.value.startswith("직접 쓴 안내 가상시") for t in at.text) and at.download_button and not at.exception
+    at.button(key="step-2").click().run()
+    at.button(key="step-3").click().run()
+    assert box().value == "직접 쓴 안내 {지번주소} {판정안내}"  # 다른 화면에 다녀와도 남는다
+    box().input("{없는항목}").run()
+    assert at.error and not any("용 CSV" in d.label for d in at.download_button)
+    at.selectbox(key="tone-SMS").set_value("sms_short").run()
+    assert "{문의처}" in box().value and not at.error and not at.exception
 
 
 def test_work_sections_have_no_notice_tab(fakes):
