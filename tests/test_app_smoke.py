@@ -226,13 +226,36 @@ def test_letters_and_map_sections_use_session_result(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()  # ③ 안내문은 위 단계 표시줄에서
     assert not at.exception and not at.segmented_control
-    assert any("1건 미리보기" in m.value for m in at.markdown)
-    assert any("안내문 docx" in d.label for d in at.download_button)
+    assert any("1건 미리보기" in c.value for c in at.caption)
+    assert any("문자용 CSV" in d.label for d in at.download_button)
+    assert all(d.disabled for d in at.download_button)  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
     assert at.segmented_control[0].value == "region"
     at.segmented_control[0].set_value("map").run()
     assert not at.exception
     assert any("지도 좌표 가져오기" in b.label for b in at.button)  # 좌표는 버튼을 눌러야 가져온다
+    assert fakes == ["10100"]
+
+
+def test_letters_send_method_and_confirm(fakes):
+    at = run_query(open_work())
+    at.button(key="step-3").click().run()
+    next(b for b in at.button if b.label == "모두 이메일").click().run()
+    assert [d.label for d in at.download_button] == ["이메일용 CSV (2건)"]
+    next(c for c in at.checkbox if c.label.startswith("대상과 문구")).check().run()
+    assert not at.download_button[0].disabled
+    at.multiselect(key="lf-statuses").set_value(["CANDIDATE", "NEEDS_CHECK"]).run()
+    # 앞에서 고른 방법은 유지, 새로 들어온 건물은 문자. 대상이 바뀌면 다시 확인받는다
+    assert [d.label for d in at.download_button] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    assert all(d.disabled for d in at.download_button)
+    at.button(key="step-2").click().run()
+    at.button(key="step-3").click().run()
+    assert at.multiselect(key="lf-statuses").value == ["CANDIDATE", "NEEDS_CHECK"]
+    assert [d.label for d in at.download_button] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    next(b for b in at.button if b.label == "모두 해제").click().run()
+    assert not at.download_button and not at.exception
+    at.number_input(key="lf-max_area").set_value(1.0).run()
+    assert any("조건에 맞는 건물이 없습니다" in i.value for i in at.info) and not at.exception
     assert fakes == ["10100"]
 
 
