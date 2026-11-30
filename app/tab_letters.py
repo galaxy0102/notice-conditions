@@ -1,4 +1,4 @@
-"""③ 안내문: 대상 좁히기 → 발송 방법(문자·이메일) 고르기 → 확인 → CSV 내려받기."""
+"""③ 안내문: 대상 좁히기 → 발송 방법(문자·이메일) 고르기 → 확인 → CSV 내려받기 → 상급자 보고서."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from app.state import Ctx
-from core import letters, targets
+from core import letters, report, targets
 from core.evaluator import CANDIDATE, NEEDS_CHECK, REASON_TEXT, STATUS_LABEL
 from core.llm import factory
 from core.pipeline import RegionResult
@@ -247,6 +247,56 @@ def _editor(ctx: Ctx, method: str) -> str | None:
     return None if errors else cur["text"]
 
 
+def _report(ctx: Ctx, res: RegionResult, filters: targets.Filters, filtered: int,
+            chosen: pd.DataFrame, by: dict, ready: dict[str, str], ok: bool) -> None:
+    """5. 상급자에게 올릴 Word 보고서."""
+    st.markdown("##### 5. 상급자 보고서")
+    skipped = [targets.METHOD_LABEL[m] for m, g in by.items() if not g.empty and m not in ready]
+    if skipped:
+        st.caption(f"{'·'.join(skipped)} 문구의 문제를 고치면 보고서를 만들 수 있습니다.")
+        return
+    title = _kept(st.text_input, "보고서 제목", "report-title", report.ReportInput.title)
+    author = _kept(st.text_input, "작성 부서·작성자(선택)", "report-author", "")
+    opinion = _kept(st.text_area, "담당자 의견(선택)", "report-opinion", "",
+                    placeholder="예: 확인필요 건은 현장 확인 후 2차 발송 예정")
+    include_list = _kept(st.checkbox, f"발송 대상 목록 붙이기(최대 {report.LIST_LIMIT}건)", "report-list", True)
+    failed = st.session_state["failed"].get(ctx.sigungu_cd, {})
+    codes = sorted(set(targets.column(res.df, "bjdongCd")) - {""})
+    names = [ctx.bjdong_names.get(c, c) for c in codes]
+    dongs = "" if not names else names[0] if len(names) == 1 else f"{names[0]} 외 {len(names) - 1}개 동"
+    data = report.ReportInput(
+        region=f"{ctx.region_label} {dongs}".strip(),
+        eval_date=ctx.eval_date,
+        all_df=res.df,
+        filtered=filtered,
+        chosen=chosen,
+        by_method=by,
+        filters=report.describe_filters(filters, ctx.bjdong_names),
+        templates=ready,
+        notice=ctx.notice,
+        ordinance=ctx.ordinance,
+        notice_edited=ctx.notice_edited,
+        test_mode=ctx.test_mode,
+        dong_names=ctx.bjdong_names,
+        failed_dongs=[ctx.bjdong_names.get(c, c) for c in failed],
+        title=title.strip() or report.ReportInput.title,
+        author=author,
+        opinion=opinion,
+        include_list=include_list,
+    )
+    st.download_button(
+        "보고서 내려받기 (Word)",
+        lambda: report.build(data),
+        file_name=f"{ctx.sigungu_name}_{ctx.eval_date.strftime('%Y%m%d')}_안내대상_보고.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        on_click="ignore",
+        disabled=not ok,
+        key="download-report",
+    )
+    if not ok:
+        st.caption("위의 '대상과 문구를 확인했습니다'를 체크하면 내려받을 수 있습니다.")
+
+
 def render(ctx: Ctx, res: RegionResult | None) -> None:
     st.caption(
         "발송용 CSV 파일을 만듭니다. 실제 발송은 하지 않습니다. "
@@ -268,7 +318,8 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
 
     st.markdown("##### 1. 대상 좁히기")
     _priority_card(ctx)
-    rows = targets.apply(res.df, _filters(ctx, res.df))
+    filters = _filters(ctx, res.df)
+    rows = targets.apply(res.df, filters)
     sendable = int(res.df["status"].isin(targets.SENDABLE).sum())
     st.markdown(f"조회 **{len(res.df):,}** → 안내 가능 **{sendable:,}** → 조건 적용 **{len(rows):,}**건")
     if rows.empty:
@@ -343,3 +394,4 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             disabled=not ok,
             key=f"download-{method}",
         )
+    _report(ctx, res, filters, len(rows), chosen.drop(columns=["_include", "_method"]), by, ready, ok)
