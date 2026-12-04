@@ -148,8 +148,8 @@ def _upload_panel() -> None:
 def render() -> None:
     ss = st.session_state
     mode = ss.get(MODE_KEY)
-    if mode not in TITLES:  # W0에서 고르지 않고 왔다(저장 작업을 연 뒤 ①·'처음 화면으로'): 지역 검색 칸
-        mode = ss[MODE_KEY] = "region"
+    if mode not in TITLES:  # 저장 작업을 연 뒤 ①·'처음 화면으로': 실무용은 공고 업로드만
+        mode = ss[MODE_KEY] = "upload"
     # 검수 전에는 ②·③을 잠그지만, 이미 다녀온 작업 화면으로는 바로 돌아간다(조회 결과·선택은 세션에 남아 있다)
     nav = {2: lambda: ss.update(stage="work", screen="region"),
            3: lambda: ss.update(stage="work", screen="letters")} if ss.get("visited_work") else None

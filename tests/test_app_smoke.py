@@ -149,7 +149,7 @@ def open_home(mode: str | None = "region") -> AppTest:
 
 
 def test_home_opens_the_card_picked_in_w0(fakes, wheels):
-    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만. 저장 작업을 열고 ①로 오면(고른 카드 없음) 지역 검색 칸."""
+    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만. 저장 작업을 열고 ①로 오면(고른 카드 없음) 공고 업로드 칸."""
     at = open_home("region")
     assert any(h.value == "소규모 노후 건축물 검색" for h in at.subheader) and list(wheels.shown) == ["home-sido-wheel"]
     assert not at.get("file_uploader") and not any(b.key.startswith("home-pick-") for b in at.button)
@@ -157,7 +157,7 @@ def test_home_opens_the_card_picked_in_w0(fakes, wheels):
     assert any(h.value == "사업 공고 직접 업로드" for h in at.subheader) and at.get("file_uploader")
     assert at.button(key="step-1-cur").label == "1 공고·조회 범위"  # 공고 업로드는 1단계가 공고 올리기·검수·조회 범위
     at = open_home(None)
-    assert at.session_state["shared.mode"] == "work" and any(h.value == "소규모 노후 건축물 검색" for h in at.subheader)
+    assert at.session_state["shared.mode"] == "work" and any(h.value == "사업 공고 직접 업로드" for h in at.subheader)
 
 
 def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
@@ -241,7 +241,8 @@ def test_letters_and_map_sections_use_session_result(fakes):
 def test_scope_card_folds_after_query(fakes):
     """조회 범위 카드: 조회 전에는 열려 '건축물대장 조회'가 파랑, 조회 뒤에는 요약 한 줄로 접히고 '안내문 만들기'만 파랑."""
     at = open_work()
-    assert any(h.value == "조회 범위" for h in at.subheader)
+    assert at.multiselect(key="work-dongs-11110").label == "읍·면·동(여러 개)"
+    assert not any(c.key == "work-all-11110" for c in at.checkbox)
     assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"
     run_query(at)
     assert not any(b.label == "건축물대장 조회" for b in at.button)
@@ -419,18 +420,18 @@ def test_heading_shows_gu_and_dong(fakes):
 
 
 def test_dong_picker_has_no_all_checkbox_and_warns_on_many(fakes):
-    """읍·면·동은 다중선택 하나(전체 체크박스 없음). 6곳 이상(목록의 Select all 포함)이면 대장 조회가 오래 걸린다고 알린다."""
+    """읍·면·동은 다중선택 하나(전체 체크박스 없음). 여러 곳(목록의 Select all 포함)이면 대장 조회가 오래 걸린다고 알린다."""
     at = open_work()
     at.button(key="card-w3scope-edit").click().run() if not any(b.label == "건축물대장 조회" for b in at.button) else None
     assert not any(c.key and "-all-" in c.key for c in at.checkbox)
     pick = at.multiselect(key="work-dongs-11110")
     codes = [c for c, _ in regions.list_bjdong("11110")]
     pick.set_value(codes[:5]).run()
-    assert not any("6곳 이상" in i.value for i in at.info)
+    assert not any("다수의 지역" in i.value for i in at.info)
     at.multiselect(key="work-dongs-11110").set_value(codes[:6]).run()
-    assert any("6곳 이상" in i.value for i in at.info)
+    assert any("다수의 지역" in i.value for i in at.info)
     at.multiselect(key="work-dongs-11110").set_value(codes).run()  # 모두 고르면 '전체'와 같다(조회 전 건물 수 확인 등)
-    assert at.session_state["region"]["all"] is True and any("6곳 이상" in i.value for i in at.info)
+    assert at.session_state["region"]["all"] is True and any("다수의 지역" in i.value for i in at.info)
 
 
 def test_scope_card_has_no_condition_editor(fakes):

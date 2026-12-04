@@ -37,9 +37,9 @@ def step(page: Page, name: str) -> None:
     click(page.get_by_role("button", name=name, exact=True).last)
 
 
-CARDS = {  # 셸 G0/W0 모달의 시작 카드 → 그 모달을 여는 C2 카드
+CARDS = {  # 시작 화면 → 그 화면을 여는 C2 카드. 실무용은 모달 없이 공고 업로드로 간다.
     "내 건물 확인하기": "일반인", "내 지역 지원 사업 찾기": "일반인",
-    "소규모 노후 건축물 검색": "실무용", "사업 공고 직접 업로드": "실무용",
+    "사업 공고 직접 업로드": "실무용",
 }
 
 
@@ -55,18 +55,19 @@ def to_hub(page: Page) -> None:
 
 
 def route(page: Page, card: str) -> None:
-    """C2에서 실무용/일반인 카드 → G0/W0 모달 → 시작 카드(본 작업 화면으로)."""
+    """C2에서 실무용(공고 업로드) 또는 일반인 카드 → G0 모달 → 시작 카드."""
     to_hub(page)
     click(page.locator(".ehs .c2").get_by_role("button", name=CARDS[card]))
-    modal(page).get_by_role("button", name=card).click(timeout=WAIT)
+    if card != "사업 공고 직접 업로드":  # 일반인만 시작 창을 연다
+        modal(page).get_by_role("button", name=card).click(timeout=WAIT)
     expect(page.locator('.ehs[data-stage="header"]')).to_be_attached(timeout=WAIT)
     settle(page)
 
 
 def open_work(page: Page) -> None:
-    """허브에서 실무용 → '소규모 노후 건축물 검색'."""
-    route(page, "소규모 노후 건축물 검색")
-    expect(page.get_by_role("button", name="1 조회 범위")).to_be_visible(timeout=WAIT)
+    """허브에서 실무용 → 공고 업로드."""
+    route(page, "사업 공고 직접 업로드")
+    expect(page.get_by_role("heading", name="사업 공고 직접 업로드")).to_be_visible(timeout=WAIT)
 
 
 def open_s1(page: Page) -> Locator:
@@ -138,7 +139,6 @@ def start_guest(page: Page, url: str) -> None:
     click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
     modal(page).get_by_role("button", name="게스트로 진행").click(timeout=WAIT)
     expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
-    open_work(page)
 
 
 def pick_region(page: Page, sido: str, gu: str) -> None:

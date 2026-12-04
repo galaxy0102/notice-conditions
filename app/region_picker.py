@@ -196,7 +196,7 @@ def _dong_widgets(box, prefix: str, sgg: str) -> tuple[bool, list[str]]:
         "읍·면·동(여러 개)", list(names), key=dk, format_func=names.get, placeholder="동을 고르세요(이름 입력해 찾기)"
     )
     if len(dongs) >= SLOW_DONGS:
-        box.info(f"읍·면·동을 {SLOW_DONGS}곳 이상 고르면 건축물대장을 불러오는 데 시간이 다소 걸립니다.", icon=":material/schedule:")
+        box.info("다수의 지역을 고르면 건축물대장을 불러오는 데 시간이 다소 걸립니다.", icon=":material/schedule:")
     if names and set(dongs) == set(names):
         return True, []
     return False, dongs

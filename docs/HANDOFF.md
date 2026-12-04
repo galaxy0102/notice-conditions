@@ -48,7 +48,7 @@ env -u DATABASE_URL .venv/bin/python -m pytest -m e2e tests/e2e -q -p no:cachepr
   - `shell.js`의 `pageKorean()`이 문서 언어를 `ko`로 정하고, Streamlit 파일 올리기의 영어 글자를 한글 글자 노드로 바꾼다(낭독기용).
 - 공통 모양: `app/components/tokens.css`(색·모서리·곡선 토큰, 셸과 공용) → `app/ui.css`(작업 화면) → `app/motion.py`(`inject`, `view`, `step_bar`, `region_heading`).
 - 단계 카드 부품: `app/ui.py`의 `card(key, title, state="on"|"done"|"off", summary, on_edit)`, `status_badge`. 컨테이너 key는 `card-{state}-{key}`이고 CSS가 이 모양에 맞춘다.
-- 실무(W): `app/main.py`(work 라우팅) · `app/home.py`(W1 공고 업로드·W2 지역 검색 처음 화면) · `app/candidates_view.py`(W3 카드) · `app/sidebar.py`(조회 범위 카드 안: 읍·면·동·공고·판정 설정) · `app/region_picker.py` · `app/tab_region.py`(조회·건수·대조표·`detail_panel`) · `app/map_view.py`·`app/naver_map.py`(지도) · `app/tab_letters.py`(W4 안내문) · `app/report_view.py`(보고서) · `app/saved_view.py`(전체 관리).
+- 실무(W): `app/main.py`(work 라우팅) · `app/home.py`(W1 공고 업로드가 실무용 진입. 조례 지역 검색 화면 코드는 남아 있으나 셸에서 열지 않는다) · `app/candidates_view.py`(W3 카드) · `app/sidebar.py`(조회 범위 카드 안: 읍·면·동·공고·판정 설정) · `app/region_picker.py` · `app/tab_region.py`(조회·건수·대조표·`detail_panel`) · `app/map_view.py`·`app/naver_map.py`(지도) · `app/tab_letters.py`(W4 안내문) · `app/report_view.py`(보고서) · `app/saved_view.py`(전체 관리).
 - 일반인(G): `app/general/view.py`, `my_building.py`(G1), `support.py`(G2), `result.py`.
 - Streamlit 1.67 주의: DOM에 `data-baseweb`가 없다. CSS는 `data-testid`와 `st-key-*` 클래스(`st.container(key=...)`)로 건다.
 
@@ -58,17 +58,18 @@ env -u DATABASE_URL .venv/bin/python -m pytest -m e2e tests/e2e -q -p no:cachepr
 2. G·W 작업 화면을 셸 디자인으로 통일: 토큰·테마, 단계 카드 쌓기, 상태 배지, 문구 전면 정리(계획 `docs/superpowers/plans/2026-12-04-work-screens-canon.md`). Impeccable 마감 리뷰 SHIP, 전체 브랜치 리뷰 Critical·Important 없음.
 3. `DESIGN.md` 새로 작성(셸+작업 화면 전체 기준).
 4. 접근성 감사(`.impeccable/audit/2026-12-04T06-46-44Z__project.md`, 14/20) 후 P1 3건 수정: 문서 언어 `ko`, 업로더 낭독 이름, '확인 필요'·'해당 없음' 배지 글자 대비(`--st-check-ink`, `--st-no-ink`).
-5. (be8cdd0) 조회 범위 카드: '읍·면·동 전체' 체크박스 제거(목록의 Select all로 모두 고르면 '전체'로 본다), 6곳 이상 고르면 "건축물대장을 불러오는 데 시간이 다소 걸립니다" 안내(`region_picker.SLOW_DONGS`), 조건 편집기 삭제.
+5. (be8cdd0) 조회 범위 카드: '읍·면·동 전체' 체크박스 제거(목록의 Select all로 모두 고르면 '전체'로 본다), 여러 곳(`SLOW_DONGS`)을 고르면 "다수의 지역을 고르면 … 시간이 다소 걸립니다" 안내, 조건 편집기 삭제. 공고 휠·판정 설정은 그대로다.
 
-## 6. 지도 개편 (로컬 반영, 아직 커밋·푸시 안 함)
+## 6. 지도·진입 (trial/12-4-2-6-plus-map와 합침, 푸시는 안 함)
 
 W3 '후보 건물' 지도. `map_view.render()`는 칸을 나누지 않고 지도를 카드 가로 전체에 그린다.
 
 1. 오른쪽 칸을 없앴다.
-2. 핀이나 대조표에서 건물을 고르면 '선택한 건물'이 **대조표에서 그 행 바로 아래**에 펼쳐진다(표가 그 행에서 나뉜다). 여러 건물을 고르면 그 핀이 모두 들어오게 맞추고, 고르지 않은 핀은 회색이다. 동을 누르면 '선택한 법정동'은 지도 아래에 나온다.
-3. 핀 옆 글은 지번 주소만. 네이버는 InfoWindow(`p.address`), Leaflet은 popup·tooltip에 같은 주소.
-4. 좌표가 있으면 `view_bbox`가 조회한 동 경계(없으면 핀 범위)로 `fitBounds`한다. 좌표 전에는 예전처럼 `map_zoom_to` 동, 없으면 시·군·구. 동 하나가 화면에 맞으면 줌이 16 이상이라 개수 거품 없이 핀이 바로 보인다(`test_j5`는 거품이 있을 때만 거품을 누른다).
-5. **아직 사용자 확인 전:** 단계 막대 오른쪽 '보고서 만들기'(`main.py` `report_link`, key `open-report`)는 그대로 뒀다. 지우면 보고서 화면으로 가는 길이 없어진다.
+2. 핀이나 대조표에서 건물을 고르면 '선택한 건물'이 **지도 바로 아래**에 열린다. 여러 건물을 고르면 그 핀이 모두 들어오게 맞추고, 고르지 않은 핀은 회색이다. 동을 누르면 '선택한 법정동'도 지도 아래에 나온다. '이 건물 목록 저장'은 그 패널 아래, 대조표 앞이다(안내문 화면에는 없다).
+3. 실무용 진입은 공고 업로드만이다(W0 모달·조례 지역 검색 카드 없음). 저장 작업을 연 뒤 고른 카드가 없으면 업로드로 연다. 조회 범위의 공고 휠·판정 설정·전체 체크박스 없음은 로컬을 유지한다.
+4. 핀 옆 글은 지번 주소만. 네이버는 InfoWindow(`p.address`), Leaflet은 popup·tooltip에 같은 주소.
+5. 좌표가 있으면 `view_bbox`가 조회한 동 경계(없으면 핀 범위)로 `fitBounds`한다. 좌표 전에는 예전처럼 `map_zoom_to` 동, 없으면 시·군·구. 동 하나가 화면에 맞으면 줌이 16 이상이라 개수 거품 없이 핀이 바로 보인다(`test_j5`는 거품이 있을 때만 거품을 누른다).
+6. **아직 사용자 확인 전:** 단계 막대 오른쪽 '보고서 만들기'(`main.py` `report_link`, key `open-report`)는 그대로 뒀다. 지우면 보고서 화면으로 가는 길이 없어진다.
 
 테스트: `tests/test_candidates_view.py`, `tests/test_naver_map.py`, `tests/test_map_fallback.py`, E2E `test_phase3.py`(안내 문구), `test_journey.py::test_j5_candidates_and_map`.
 

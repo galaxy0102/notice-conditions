@@ -215,8 +215,6 @@ details > summary [data-testid="stExpanderIcon"] { transition: transform 260ms v
 @keyframes m-spin { to { transform: rotate(360deg); } }
 
 /* ── 대조표: 고른 행 바로 아래 상세 ─────────────────────────────────────── */
-.st-key-cmp-detail { margin: -8px 0 10px; padding: 0 8px 4px 28px; border-left: 3px solid var(--accent); }
-
 /* ── 좁은 화면 ────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding-left: 12px; padding-right: 12px; }

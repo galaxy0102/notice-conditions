@@ -1,5 +1,5 @@
 """2단계 '후보 건물': 카드 「조회 범위」(읍·면·동·공고·판정 설정, 조회 뒤에는 요약 한 줄로 접힘) → 카드 「후보 건물」
-(판정 근거·현황 → 지도(가로 전체) → 대조표. 고른 건물 상세는 그 행 아래 → 내려받기 → 오른쪽 아래 [안내문 만들기 →])."""
+(판정 근거·현황 → 지도(가로 전체) → 선택한 동/건물(지도 바로 아래) → 목록 저장 → 대조표·내려받기 → [안내문 만들기])."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def render() -> Ctx:
     has = bool(ss["queried"].get(region_picker.current().sigungu_cd))
     open_ = not has or ss.get(tab_region.EDIT, False)  # 조회 전이거나 [바꾸기]를 눌렀을 때만 펼친다
     if open_:
-        with ui.card("w3scope", "조회 범위"):
+        with st.container(border=True, key=ui.card_key("w3scope", "on")):  # 제목 없이: 선택칸 이름이 제목 구실
             ctx = sidebar.render(show=True)
             tab_region.query_controls(ctx)
     else:

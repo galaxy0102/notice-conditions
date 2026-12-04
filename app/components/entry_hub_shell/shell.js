@@ -277,6 +277,7 @@ function mountOnce(root) {
   if (root._mounted) return;
   root._mounted = true;
   root.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openModal(root, b.dataset.open, b)));
+  root.querySelectorAll('.choice[data-to]').forEach((b) => b.addEventListener('click', () => send(root, { type: 'route', to: b.dataset.to }, b)));  // 실무용: 모달 없이 공고 업로드로
   $(root, '.x').addEventListener('click', () => closeModal(root));
   $(root, '.scrim').addEventListener('click', () => (root._modal ? closeModal(root) : closeSheet(root)));
   $(root, '.brand').addEventListener('click', () => { if (root._stage === 'header') send(root, { type: 'home' }); });

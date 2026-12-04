@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 
 import pandas as pd
 import streamlit as st
 
+from app import account
 from app.state import Ctx
-from core.store import cache, usage
+from core.store import cache, saved, usage
 from core import building_api, geocode
 from core.ordinances import SCALE_RULE_LABEL
 from core.evaluator import REASON_TEXT, label_of, status_labels
@@ -71,7 +73,7 @@ def _no_fetch(*_a, **_k):  # 보기 전용 재판정에서는 조회하지 않�
 
 
 def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") -> None:
-    """건물 상세. compact=True면 좁은 칸(지도 오른쪽)용으로 세로 배치."""
+    """건물 상세. compact=True면 좁은 칸용으로 세로 배치."""
     st.subheader("선택한 건물")
     if compact:
         c1, c2 = st.container(), st.container()
@@ -180,8 +182,6 @@ def query_controls(ctx: Ctx) -> None:
     run = row.button("건축물대장 조회", type="primary", disabled=not ready)
     refresh = row.button("새로 조회", key="region-refresh", disabled=not saved, help="저장된 대장을 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.")
     if not (run or refresh):
-        if not queried:
-            st.caption("건축물대장을 조회하고 판정까지 한 번에 합니다.")
         return
     if refresh:  # 고른 동을 새로 받는다: 세션의 대장·판정 결과를 비운다
         for b in ctx.bjdong_cds:
@@ -281,24 +281,6 @@ def focus_row(df: pd.DataFrame, rows: list[int]) -> bool:
     return True
 
 
-def _focus_index(df: pd.DataFrame, pks: list[str]) -> int | None:
-    """상세를 펼칠 행. 마지막으로 고른 대장PK, 없으면 지도에서 누른 필지의 첫 건물."""
-    ss = st.session_state
-    focus_pk = ss.get("map_focus_pk")
-    if focus_pk in pks:
-        return pks.index(focus_pk)
-    pick = ss.get("map_pick")
-    if not pick:
-        return None
-    for i in range(len(df)):
-        r = df.iloc[i]
-        key = r["parcel_key"] if "parcel_key" in df.columns and pd.notna(r["parcel_key"]) else geocode.parcel_key(r)
-        if key == pick:
-            ss["map_focus_pk"] = pks[i]
-            return i
-    return None
-
-
 def _letter_buttons(row: pd.Series) -> None:
     pk = str(row["mgmBldrgstPk"])
     pins: set = st.session_state.setdefault("letter_pins", set())
@@ -332,24 +314,13 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
     b1.button("전체 선택", key="map-select-all", on_click=_bulk_picks, args=(pks, True), disabled=not pks)
     b2.button("전체 해제", key="map-clear-all", on_click=_bulk_picks, args=(pks, False), disabled=not picks)
     cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 고른 핀은 색이 남고 나머지는 회색이 됩니다. "
-                "여러 건물이면 그 핀이 모두 보이게 지도가 맞춰지고, 상세는 마지막으로 고른 행 아래에 나옵니다.")
+                "여러 건물이면 그 핀이 모두 보이게 지도가 맞춰지고, 상세는 지도 바로 아래에 나옵니다.")
+    _save_building_list(ctx, pks)
     st.markdown("**대조표**")
     table = _with_map_checks(result_table(df), picks)
     sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:8]  # 행이 바뀌면(필터·재조회) 체크 위젯을 새로
     rev = st.session_state.get("map_picks_rev", 0)
-    focus_i = _focus_index(df, pks)
-    base = f"table-{ctx.sigungu_cd}-{sig}-{rev}-{focus_i if focus_i is not None else 'all'}"
-    if focus_i is None:
-        flags = _editor(table, base)["지도에 표시"].tolist()
-    else:
-        top, bot = table.iloc[:focus_i + 1], table.iloc[focus_i + 1:]
-        flags = _editor(top, base + "-a")["지도에 표시"].tolist()
-        with st.container(key="cmp-detail"):
-            with st.expander("선택한 건물", expanded=True):
-                detail_panel(df.iloc[focus_i], key_prefix="map-")
-                _letter_buttons(df.iloc[focus_i])
-        if len(bot):
-            flags += _editor(bot, base + "-b")["지도에 표시"].tolist()
+    flags = _editor(table, f"table-{ctx.sigungu_cd}-{sig}-{rev}")["지도에 표시"].tolist()
     now = {pk for pk, on in zip(pks, flags) if on}
     before = picks & set(pks)
     if now != before:
@@ -380,7 +351,7 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
         unmapped_uses=res.unmapped_uses,
         failed_dongs=st.session_state["failed"].get(ctx.sigungu_cd, {}),
     )
-    c1, c2, c3 = st.columns([1, 1, 2])
+    c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="center")
     include_ne = c3.checkbox("엑셀에 '비해당' 시트도 넣기", value=True)
     df_all = res.df
     # 파일은 버튼을 누를 때만 만든다(매번 다시 그릴 때 Excel을 만들지 않도록). 디스크에는 쓰지 않는다.
@@ -398,3 +369,17 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
         mime="text/csv",
         on_click="ignore",
     )
+
+
+def _save_building_list(ctx: Ctx, pks: list[str]) -> None:
+    """대조표에 있는 건물을 계정에 목록으로 저장(처음 화면 '저장한 내역'에서 다시 불러온다)."""
+    if not account.is_member() or not pks:
+        return
+    with st.popover("이 건물 목록 저장", icon=":material/bookmark_add:"):
+        label = st.text_input("목록 이름", value=f"{ctx.region_label} {date.today():%Y-%m-%d}", key="cand-list-name")
+        if st.button("저장", key="cand-list-save", type="primary"):
+            saved.save_building_list(
+                account.current()["account_id"], ctx.sigungu_cd, label.strip() or "건물 목록", ctx.basis,
+                ctx.notice.notice_id if ctx.notice else None, ctx.bjdong_cds, pks,
+            )
+            st.toast("건물 목록을 저장했습니다. 처음 화면 '저장한 내역'에서 불러올 수 있습니다.")

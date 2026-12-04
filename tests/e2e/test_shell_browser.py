@@ -6,7 +6,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from core.store import saved
-from tests.e2e.helpers import CARDS, WAIT, click, login, modal, open_s1, pick_region, route, server_db, signup, to_hub
+from tests.e2e.helpers import CARDS, WAIT, click, login, modal, open_s1, route, server_db, signup, to_hub
 
 pytestmark = pytest.mark.e2e
 
@@ -120,10 +120,8 @@ def test_s1_sheet_opens_and_deletes_in_two_steps(app_server, page: Page, monkeyp
 @pytest.mark.parametrize("card, heading", [
     ("내 건물 확인하기", "내 건물 확인하기"),
     ("내 지역 지원 사업 찾기", "내 지역 지원 사업 찾기"),
-    ("소규모 노후 건축물 검색", "소규모 노후 건축물 검색"),
-    ("사업 공고 직접 업로드", "사업 공고 직접 업로드"),
 ])
-def test_w0_g0_modals_route_to_their_screen(app_server, page: Page, card, heading):
+def test_g0_modal_routes_to_its_screen(app_server, page: Page, card, heading):
     url, _ = app_server
     page.goto(url)
     click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
@@ -143,15 +141,12 @@ def test_header_title_returns_to_c2_keeping_session(app_server, page: Page):
     page.goto(url)
     click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
     modal(page).get_by_role("button", name="게스트로 진행").click()
-    route(page, "소규모 노후 건축물 검색")
-    pick_region(page, "서울특별시", "종로구")
-    expect(page.get_by_text("점검 대상", exact=False).first).to_be_visible(timeout=WAIT)  # 조례 카드
+    route(page, "사업 공고 직접 업로드")
+    expect(page.get_by_role("heading", name="사업 공고 직접 업로드")).to_be_visible(timeout=WAIT)
     click(page.locator(".ehs .brand"))  # 헤더 제목
     expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
-    route(page, "소규모 노후 건축물 검색")
-    sido = page.get_by_role("listbox", name="도·특별시·광역시").first
-    expect(sido.locator('[aria-selected="true"]')).to_have_text("서울특별시", timeout=WAIT)  # 고른 지역이 남아 있다
-    expect(page.get_by_text("점검 대상", exact=False).first).to_be_visible()
+    route(page, "사업 공고 직접 업로드")
+    expect(page.get_by_role("heading", name="사업 공고 직접 업로드")).to_be_visible(timeout=WAIT)
 
 
 def test_signup_password_mismatch_is_caught_before_sending(app_server, page: Page):

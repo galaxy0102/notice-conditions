@@ -32,8 +32,8 @@ def test_general_paths_save_switch_and_load(app_server, page: Page, monkeypatch)
     expect(page.locator(".card-sum", has_text="종로구").first).to_be_visible(timeout=WAIT)  # 검색한 「지역」 카드는 요약 한 줄로 접힌다
     expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)
 
-    route(page, "소규모 노후 건축물 검색")  # 용도를 바꿨다 돌아와도 일반인용 화면·결과가 남아 있다
-    expect(page.get_by_role("button", name="1 조회 범위")).to_be_visible(timeout=WAIT)
+    route(page, "사업 공고 직접 업로드")  # 용도를 바꿨다 돌아와도 일반인용 화면·결과가 남아 있다
+    expect(page.get_by_role("button", name="1 공고·조회 범위")).to_be_visible(timeout=WAIT)
     route(page, "내 지역 지원 사업 찾기")
     expect(page.get_by_text("지원 사업 공고를 찾지 못했습니다", exact=False)).to_be_visible(timeout=WAIT)
 
