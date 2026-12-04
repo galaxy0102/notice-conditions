@@ -149,7 +149,7 @@ def open_home(mode: str | None = "region") -> AppTest:
 
 
 def test_home_opens_the_card_picked_in_w0(fakes, wheels):
-    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만. 저장 작업을 열고 ①로 오면(고른 카드 없음) 지역 검색 칸."""
+    """시작 카드는 셸 W0 모달에서 고른다: 처음 화면에는 고른 칸만. 저장 작업을 열고 ①로 오면(고른 카드 없음) 공고 업로드 칸."""
     at = open_home("region")
     assert any(h.value == "소규모 노후 건축물 검색" for h in at.subheader) and list(wheels.shown) == ["home-sido-wheel"]
     assert not at.get("file_uploader") and not any(b.key.startswith("home-pick-") for b in at.button)
@@ -157,7 +157,7 @@ def test_home_opens_the_card_picked_in_w0(fakes, wheels):
     assert any(h.value == "사업 공고 직접 업로드" for h in at.subheader) and at.get("file_uploader")
     assert at.button(key="step-1-cur").label == "1 공고·조회 범위"  # 공고 업로드는 1단계가 공고 올리기·검수·조회 범위
     at = open_home(None)
-    assert at.session_state["shared.mode"] == "work" and any(h.value == "소규모 노후 건축물 검색" for h in at.subheader)
+    assert at.session_state["shared.mode"] == "work" and any(h.value == "사업 공고 직접 업로드" for h in at.subheader)
 
 
 def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
@@ -241,7 +241,8 @@ def test_letters_and_map_sections_use_session_result(fakes):
 def test_scope_card_folds_after_query(fakes):
     """조회 범위 카드: 조회 전에는 열려 '건축물대장 조회'가 파랑, 조회 뒤에는 요약 한 줄로 접히고 '안내문 만들기'만 파랑."""
     at = open_work()
-    assert any(h.value == "조회 범위" for h in at.subheader)
+    assert at.multiselect(key="work-dongs-11110").label == "조회 범위 설정"
+    assert not any(c.key == "work-all-11110" for c in at.checkbox)
     assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"
     run_query(at)
     assert not any(b.label == "건축물대장 조회" for b in at.button)
@@ -411,7 +412,7 @@ def test_heading_shows_gu_and_dong(fakes):
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "›" in head and "모든 동" in head and 'class="crumb-dong"' in head
     n = at.session_state["_motion"]["crumb"]["n"]
-    at.checkbox(key="work-all-11110").uncheck().run()
+    at.multiselect(key="work-dongs-11110").set_value(["10100"]).run()
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "청운동" in head and at.session_state["_motion"]["crumb"]["n"] == n + 1  # 전체를 풀면 고른 동으로
 
@@ -459,11 +460,11 @@ def test_registry_cache_reused_across_sessions_and_refresh(fakes):
 
 
 def test_query_conditions_live_in_region_screen_and_persist(fakes):
-    """좌측 사이드바 없이: 조건 칸은 '2 후보 건물'의 조회 범위 카드에만 있고, 고른 값은 다른 화면에 다녀와도 남아 판정에 쓰인다."""
+    """좌측 사이드바 없이: 조건 칸은 '2 후보 건물'의 조회 범위 카드에만 있고, 고른 값은 다른 화면에 다녀와도 남는다."""
     at = run_query(open_work())
     assert not at.sidebar.children
     at.button(key="card-w3scope-edit").click().run()
-    at.checkbox(key="opt-annex").check().run()
+    assert not any(c.key == "opt-annex" for c in at.checkbox)  # 판정 설정 칸은 없다
     at.button(key="step-3").click().run()
     assert not at.exception and not any(c.key == "opt-annex" for c in at.checkbox)
     assert not any(m.key == "work-dongs-11110" for m in at.multiselect)
@@ -471,7 +472,6 @@ def test_query_conditions_live_in_region_screen_and_persist(fakes):
     at.session_state["stage"], at.session_state["screen"] = "work", "region"
     at.run()
     assert at.multiselect(key="work-dongs-11110").value == ["10100"]  # 고른 동이 지워지지 않는다
-    assert at.checkbox(key="opt-annex").value is True
     assert metric(at, "총 건물 수") == "4" and fakes == ["10100"]
 
 

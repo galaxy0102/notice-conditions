@@ -180,8 +180,6 @@ def query_controls(ctx: Ctx) -> None:
     run = row.button("건축물대장 조회", type="primary", disabled=not ready)
     refresh = row.button("새로 조회", key="region-refresh", disabled=not saved, help="저장된 대장을 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.")
     if not (run or refresh):
-        if not queried:
-            st.caption("건축물대장을 조회하고 판정까지 한 번에 합니다.")
         return
     if refresh:  # 고른 동을 새로 받는다: 세션의 대장·판정 결과를 비운다
         for b in ctx.bjdong_cds:

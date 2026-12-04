@@ -45,7 +45,6 @@ ACTIONS = {  # S1 행 안 빠른 이동(행 본문 클릭은 늘 'load')
 ROUTES = {
     "G1-1": {state.MODE: "general", "general.step": "my_building"},
     "G2-1": {state.MODE: "general", "general.step": "support"},
-    "W2-1": {state.MODE: "work", "stage": "home", "home_mode": "region"},
     "W1-1": {state.MODE: "work", "stage": "home", "home_mode": "upload"},
 }
 

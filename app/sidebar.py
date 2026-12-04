@@ -1,81 +1,18 @@
-"""조회 조건: 읍·면·동, 공고, 조건 편집기, 판정 설정. '2 후보 건물' 화면의 조회 범위 카드 안에 둔다(좌측 사이드바는 쓰지 않는다. 다른 화면은 여기서 고른 값을 그대로 쓴다)."""
+"""조회 조건: 읍·면·동(공고는 업로드·불러온 것을 그대로 쓴다). '2 후보 건물' 화면의 조회 범위 카드 안에 둔다(좌측 사이드바는 쓰지 않는다. 다른 화면은 여기서 고른 값을 그대로 쓴다)."""
 
 from __future__ import annotations
 
-from contextlib import nullcontext
 from datetime import date
 
 import streamlit as st
 
-from app import account, region_picker, wheel_picker
+from app import account, region_picker
 from app.state import Ctx, clear
 from core import ordinances, regions
-from core.conditions import NoticeConditions
 from core.evaluator import EvalOptions
-from core.notices import load_notices, notice_label, notices_for
+from core.notices import load_notices, notices_for
 
 NO_NOTICE = "__none__"
-
-
-def _bound_select(container, label: str, value: str, key: str) -> str:
-    opts = ["LE", "LT"]
-    names = {"LE": "이하", "LT": "미만"}
-    return wheel_picker.wheel_select(container, label, opts, index=opts.index(value), format_func=names.get, key=key)
-
-
-def _editor(box, n: NoticeConditions) -> None:
-    """담당자 수정은 세션에만 반영한다. 수정본은 JSON 다운로드로만 내보낸다."""
-    edits: dict = st.session_state["notice_edits"]
-    cur = edits.get(n.notice_id, n)
-    with box.expander("조건 편집기" + (" · 수정됨" if n.notice_id in edits else ""), expanded=False):
-        with st.form(f"edit-{n.notice_id}"):
-            min_years = st.number_input("경과연수(년 이상)", 0, 100, cur.min_years or 0)
-            c1, c2 = st.columns(2)
-            max_floors = c1.number_input("층수", 0, 100, cur.max_floors or 0, help="0 = 조건 없음")
-            fb = _bound_select(c2, "층수 경계", cur.floors_bound, f"fb-{n.notice_id}")
-            c3, c4 = st.columns(2)
-            max_area = c3.number_input("연면적(㎡)", 0.0, 100000.0, float(cur.max_area or 0), help="0 = 조건 없음")
-            ab = _bound_select(c4, "연면적 경계", cur.area_bound, f"ab-{n.notice_id}")
-            use = st.text_input("용도(쉼표로 구분)", ", ".join(cur.use_filter))
-            strc = st.text_input("구조(쉼표로 구분)", ", ".join(cur.structure_filter))
-            coll = st.checkbox("집합건물 제외", bool(cur.collective_excluded))
-            offmap = st.text_area("대장 외 조건(한 줄에 하나)", "\n".join(cur.offmap_conditions))
-            d1, d2 = st.columns(2)
-            start = d1.date_input("접수 시작", cur.apply_start, format="YYYY-MM-DD")
-            end = d2.date_input("접수 종료", cur.apply_end, format="YYYY-MM-DD")
-            if st.form_submit_button("고친 조건 적용"):
-                split = lambda s: [x.strip() for x in s.split(",") if x.strip()]  # noqa: E731
-                try:
-                    edits[n.notice_id] = cur.model_copy(
-                        update={
-                            "min_years": int(min_years) or None,
-                            "max_floors": int(max_floors) or None,
-                            "floors_bound": fb,
-                            "max_area": float(max_area) or None,
-                            "area_bound": ab,
-                            "use_filter": split(use),
-                            "structure_filter": split(strc),
-                            "collective_excluded": coll or None,
-                            "offmap_conditions": [x.strip() for x in offmap.splitlines() if x.strip()],
-                            "apply_start": start,
-                            "apply_end": end,
-                        }
-                    )
-                    NoticeConditions.model_validate(edits[n.notice_id].model_dump())
-                    st.rerun()
-                except ValueError as e:
-                    edits.pop(n.notice_id, None)
-                    st.error(f"고친 값을 적용하지 못했습니다: {e} 값을 고친 뒤 다시 누르세요.")
-        if n.notice_id in edits:
-            st.download_button(
-                "고친 조건 내려받기(JSON)",
-                edits[n.notice_id].model_dump_json(indent=2).encode("utf-8"),
-                file_name=f"{n.notice_id}_수정본.json",
-                mime="application/json",
-            )
-            if st.button("고친 조건 되돌리기"):
-                edits.pop(n.notice_id)
-                st.rerun()
 
 
 def _name(code: str) -> str:
@@ -105,32 +42,15 @@ def apply_region(codes: list[str], label: str = "", current: str | None = None) 
 
 
 def take_pending_notice() -> None:
-    """추출 직후 작업 화면 '공고'에서 그 초안을 고른 상태로(위젯을 만들기 전에 불러야 한다)."""
+    """추출·검수·불러오기 직후 그 공고를 작업 화면의 판정 공고로 정한다."""
     pick = st.session_state.pop("pending_notice", None)
     if pick:
         for code in pick[0]:
             st.session_state[f"notice-{code}-False"] = pick[1]
 
 
-def _option(show: bool, name: str, default, widget_name: str, label: str, **kw):
-    """판정 설정 하나. 다른 화면에서는 위젯을 그리지 않으므로 값을 judge_opts에 따로 둔다."""
-    ss = st.session_state
-    saved: dict = ss.setdefault("judge_opts", {})
-    if not show:
-        return saved.get(name, default)
-    key = f"opt-{name}"
-    if key not in ss:
-        ss[key] = saved.get(name, default)
-    value = getattr(st, widget_name)(label, key=key, **kw)
-    if value == default:  # 판정 기준일의 '오늘'처럼 바뀌는 기본값은 보관하지 않는다
-        saved.pop(name, None)
-    else:
-        saved[name] = value
-    return value
-
-
 def render(show: bool) -> Ctx | None:
-    """조회 조건(읍·면·동, 공고, 판정 설정)을 읽어 돌려준다. 지역(구·군)이 정해지지 않았으면 None.
+    """조회 조건(읍·면·동, 공고)을 읽어 돌려준다. 지역(구·군)이 정해지지 않았으면 None.
 
     show=True(지역 일괄 대조)일 때만 조건 칸을 그린다. 지도·안내문은 여기서 고른 값을 그대로 쓴다.
     지역(구·군)은 처음 화면에서 바꾼다.
@@ -141,20 +61,14 @@ def render(show: bool) -> Ctx | None:
         return None
     panel = st.container(key="query-panel") if show else None  # 카드 안이라 테두리 없음
     if show:
-        dong_col, notice_col = panel.columns(2, gap="large")
-        reg = region_picker.render_dongs(dong_col, "work")
+        reg = region_picker.render_dongs(panel, "work")
     sgg, sido, sgg_name = reg.sigungu_cd, reg.sido, reg.sigungu_name
 
     ss = st.session_state
-    settings = panel.expander("판정 설정") if show else nullcontext()
-    with settings:
-        eval_date = _option(show, "date", date.today(), "date_input", "판정 기준일", format="YYYY-MM-DD")
-        include_annex = _option(show, "annex", False, "checkbox", "부속건축물도 판정")
-        excl_coll = _option(show, "collective", False, "checkbox", "집합건물 제외(공고·조례 공통)")
-        test_mode = False  # '다른 지역 공고 적용(시험용)' 선택지는 화면에서 뺐다(내부 처리는 그대로)
-        if show and st.button("조회 결과 모두 지우기", help="조회한 건축물대장·판정 결과·고친 조건을 모두 지웁니다."):
-            clear()
-            st.rerun()
+    test_mode = False  # '다른 지역 공고 적용(시험용)' 선택지는 화면에 없다
+    if show and panel.button("조회 결과 모두 지우기", help="조회한 건축물대장·판정 결과를 모두 지웁니다."):
+        clear()
+        st.rerun()
 
     bad: list[str] = []
     by_id: dict = {}
@@ -168,27 +82,15 @@ def render(show: bool) -> Ctx | None:
     is_draft = bool(draft and not test_mode and sgg in draft.sigungu_codes and draft.notice_id not in {n.notice_id for n in pool})
     if is_draft:
         pool = [draft] + pool
-    labels = {NO_NOTICE: "공고 없이 조례 기준"} | {n.notice_id: notice_label(n, eval_date) for n in pool}
-    if is_draft:
-        labels[draft.notice_id] = "추출 초안 · " + labels[draft.notice_id]
     order = [n.notice_id for n in pool] + [NO_NOTICE]  # 접수 시작일이 최신인 공고가 기본
     key = f"notice-{sgg}-{test_mode}"
     if show:
         for b in bad:
-            notice_col.warning(f"읽지 못한 공고 파일을 건너뜁니다: {b}")
-        chosen = wheel_picker.wheel_select(notice_col, "공고", order, format_func=labels.get, key=key, font_size=".9rem")
-    else:
-        chosen = ss.get(key) if ss.get(key) in order else order[0]
+            panel.warning(f"읽지 못한 공고 파일을 건너뜁니다: {b}")
+    # 공고는 화면에서 고르지 않는다: 업로드·검수했거나 저장 내역에서 불러온 공고(pending_notice)를 그대로 쓴다
+    chosen = ss.get(key) if ss.get(key) in order else order[0]
     notice = next((n for n in pool if n.notice_id == chosen), None)
     is_test = bool(test_mode and notice and sgg not in notice.sigungu_codes)
-
-    edited = False
-    if notice:
-        if show:
-            _editor(panel, notice)
-        if notice.notice_id in ss["notice_edits"]:
-            notice = ss["notice_edits"][notice.notice_id]
-            edited = True
 
     return Ctx(
         sido=sido,
@@ -197,10 +99,10 @@ def render(show: bool) -> Ctx | None:
         bjdong_cds=reg.bjdong_cds,
         bjdong_names=reg.bjdong_names,
         all_selected=reg.all_selected,
-        eval_date=eval_date,
+        eval_date=date.today(),
         notice=notice,
-        notice_edited=edited,
+        notice_edited=False,
         test_mode=is_test,
         ordinance=ordinances.get_ordinance(sgg),
-        options=EvalOptions(include_annex=include_annex, exclude_collective=excl_coll or None),
+        options=EvalOptions(),
     )

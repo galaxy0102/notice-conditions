@@ -43,6 +43,9 @@ class Region:
         return f"{self.sido} {self.sigungu_name}".replace(f"{self.sido} {self.sido}", self.sido or "") if self.sido else ""
 
 
+WORK = "work"  # 2 후보 건물 화면의 위젯 접두어
+
+
 def state() -> dict:
     return st.session_state.setdefault(KEY, {"sgg": None, "all": False, "dongs": [], "v": 0})
 
@@ -78,7 +81,8 @@ def _push(prefix: str, s: dict) -> None:
     ss[f"{prefix}-gu"] = loc[2] if loc else None
     if loc:
         ss[f"{prefix}-all-{s['sgg']}"] = s["all"]
-        ss[f"{prefix}-dongs-{s['sgg']}"] = list(s["dongs"])
+        every = prefix == WORK and s["all"]  # 작업 화면은 체크박스가 없어, '전체'면 동을 모두 고른 상태로 채운다
+        ss[f"{prefix}-dongs-{s['sgg']}"] = [c for c, _ in regions.list_bjdong(s["sgg"])] if every else list(s["dongs"])
     ss[f"{prefix}-v"] = s["v"]
 
 
@@ -209,7 +213,7 @@ def _sync(prefix: str) -> dict:
     """위젯 값을 지금 선택에 맞춘다. 다른 화면에 다녀오면 Streamlit이 읍·면·동 위젯 값을 지우는데,
     그대로 두면 빈 선택이 지역에 덮어써지므로 그때도 다시 채운다."""
     s, ss = state(), st.session_state
-    dropped = bool(s["sgg"]) and f"{prefix}-all-{s['sgg']}" not in ss
+    dropped = bool(s["sgg"]) and f"{prefix}-{'dongs' if prefix == WORK else 'all'}-{s['sgg']}" not in ss
     if ss.get(f"{prefix}-v") != s["v"] or f"{prefix}-sido" not in ss or dropped:
         _push(prefix, s)
     return s
@@ -219,4 +223,11 @@ def render_dongs(box, prefix: str) -> Region:
     """지역(구·군)은 이미 정해진 화면에서 읍·면·동만 고른다."""
     s = _sync(prefix)
     sgg = s["sgg"]
-    return _commit(prefix, sgg, *_dong_widgets(box, prefix, sgg))
+    if prefix != WORK:
+        return _commit(prefix, sgg, *_dong_widgets(box, prefix, sgg))
+    # 작업 화면: 선택칸 하나만. 목록의 '전체 선택'으로 모두 고르면 '전체'로 본다(조회 전 건물 수 확인이 계속 걸리게)
+    names = dict(regions.list_bjdong(sgg))
+    picked = box.multiselect("조회 범위 설정", list(names), key=f"{prefix}-dongs-{sgg}", format_func=names.get,
+                             placeholder="동을 고르세요(이름 입력해 찾기)")
+    every = bool(names) and len(picked) == len(names)
+    return _commit(prefix, sgg, every, [] if every else picked)

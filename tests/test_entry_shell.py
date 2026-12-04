@@ -120,7 +120,6 @@ def test_stale_or_repeated_event_is_ignored():
 @pytest.mark.parametrize("to, expect", [
     ("G1-1", {"shared.mode": "general", "general.step": "my_building"}),
     ("G2-1", {"shared.mode": "general", "general.step": "support"}),
-    ("W2-1", {"shared.mode": "work", "stage": "home", "home_mode": "region"}),
     ("W1-1", {"shared.mode": "work", "stage": "home", "home_mode": "upload"}),
 ])
 def test_route_cards_open_their_screen(to, expect):
@@ -129,8 +128,8 @@ def test_route_cards_open_their_screen(to, expect):
 
 
 def test_title_returns_to_c2_keeping_session(member):  # noqa: F811
-    at = send({"type": "route", "to": "W2-1"}, {"type": "home"}, state={"account": member, "region": {"sgg": "11110", "all": True, "dongs": [], "v": 1}})
-    assert ss(at, "_props")["stage"] == "C2" and ss(at, "region")["sgg"] == "11110" and ss(at, "home_mode") == "region"
+    at = send({"type": "route", "to": "W1-1"}, {"type": "home"}, state={"account": member, "region": {"sgg": "11110", "all": True, "dongs": [], "v": 1}})
+    assert ss(at, "_props")["stage"] == "C2" and ss(at, "region")["sgg"] == "11110" and ss(at, "home_mode") == "upload"
 
 
 def test_logout_and_guest_login_link():
