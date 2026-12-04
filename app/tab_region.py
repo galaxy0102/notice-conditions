@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 
 import pandas as pd
 import streamlit as st
 
+from app import account
 from app.state import Ctx
-from core.store import cache, usage
+from core.store import cache, saved, usage
 from core import building_api, geocode
 from core.ordinances import SCALE_RULE_LABEL
 from core.evaluator import REASON_TEXT, label_of, status_labels
@@ -71,7 +73,7 @@ def _no_fetch(*_a, **_k):  # 보기 전용 재판정에서는 조회하지 않�
 
 
 def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") -> None:
-    """건물 상세. compact=True면 좁은 칸(지도 오른쪽)용으로 세로 배치."""
+    """건물 상세. compact=True면 좁은 칸용으로 세로 배치."""
     st.subheader("선택한 건물")
     if compact:
         c1, c2 = st.container(), st.container()
@@ -320,8 +322,8 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
         unmapped_uses=res.unmapped_uses,
         failed_dongs=st.session_state["failed"].get(ctx.sigungu_cd, {}),
     )
-    c1, c2, c3 = st.columns([1, 1, 2])
-    include_ne = c3.checkbox("엑셀에 '비해당' 시트도 넣기", value=True)
+    c1, c2, c3, c4 = st.columns([1, 1.4, 1, 2], vertical_alignment="center")
+    include_ne = c4.checkbox("엑셀에 '비해당' 시트도 넣기", value=True)
     df_all = res.df
     # 파일은 버튼을 누를 때만 만든다(매번 다시 그릴 때 Excel을 만들지 않도록). 디스크에는 쓰지 않는다.
     c1.download_button(
@@ -331,10 +333,26 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         on_click="ignore",
     )
-    c2.download_button(
+    with c2:
+        _save_building_list(ctx, pks)
+    c3.download_button(
         "CSV 내려받기",
         lambda: to_csv_bytes(df_all),
         file_name=export_filename(ctx.sigungu_name, names, ctx.eval_date, "csv"),
         mime="text/csv",
         on_click="ignore",
     )
+
+
+def _save_building_list(ctx: Ctx, pks: list[str]) -> None:
+    """대조표에 있는 건물을 계정에 목록으로 저장(처음 화면 '저장한 내역'에서 다시 불러온다)."""
+    if not account.is_member() or not pks:
+        return
+    with st.popover("이 건물 목록 저장", icon=":material/bookmark_add:"):
+        label = st.text_input("목록 이름", value=f"{ctx.region_label} {date.today():%Y-%m-%d}", key="cand-list-name")
+        if st.button("저장", key="cand-list-save", type="primary"):
+            saved.save_building_list(
+                account.current()["account_id"], ctx.sigungu_cd, label.strip() or "건물 목록", ctx.basis,
+                ctx.notice.notice_id if ctx.notice else None, ctx.bjdong_cds, pks,
+            )
+            st.toast("건물 목록을 저장했습니다. 처음 화면 '저장한 내역'에서 불러올 수 있습니다.")

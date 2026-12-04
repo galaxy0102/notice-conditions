@@ -2,7 +2,7 @@
 
 Level 1  시군구 경계 + 법정동 폴리곤(조회한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
 Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
-Level 3  핀·표에서 건물을 고르면 오른쪽 상세 패널
+Level 3  핀·표에서 건물을 고르면 지도 아래 상세 패널
 
 지도 엔진: 네이버 지도(app/naver_map.py, Client ID와 NCP 웹 서비스 URL 등록이 있을 때) → 아니면 Leaflet(이 파일).
 두 엔진은 같은 입력을 받아 MapEvent(누른 필지·동)를 돌려준다.
@@ -64,8 +64,11 @@ def _parcels(res: RegionResult, statuses: list[str]) -> pd.DataFrame:
     return geocode.attach_coords(df, st.session_state["geo"])
 
 
+MAP_HEIGHT = 720  # 상세를 아래로 뺀 뒤 지도를 가로·세로로 더 크게
+
+
 def render(ctx: Ctx, res: RegionResult | None) -> None:
-    """[지도에 건물 표시] → 왼쪽 지도, 오른쪽 '선택한 동'·'선택한 건물'. 표는 아래 후보 목록 하나(tab_region.result_list)."""
+    """[지도에 건물 표시] → 전체 너비 지도, 그 아래 '선택한 동'·'선택한 건물'. 표는 이어서 후보 목록(tab_region.result_list)."""
     _init()
     sgg = ctx.sigungu_cd
     show = [s for s in st.session_state.get("status-filter", STATUS_ORDER[:3]) if s in PRIORITY]  # 후보 표의 상태 필터를 같이 쓴다
@@ -83,7 +86,6 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     queried: set = st.session_state["queried"].get(sgg, set())
 
     ev = MapEvent(pick=None, dong=None)
-    left, right = st.columns([2, 1]) if sig else (st.container(), st.container())
     if sig:
         queried_emd = {boundaries.emd_code(sgg, b) for b in queried}
         counts = _emd_counts(res, sgg)
@@ -100,34 +102,32 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         target = next((f for f in emd["features"] if f["properties"]["emd_cd"] == st.session_state.get("map_zoom_to")), None)
         items = naver_map.parcel_items(mapped, sgg, ctx.basis, st.session_state.get("map_picks")) if not mapped.empty else []
         kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=st.session_state["map_focus"],
-                  bbox=_bbox({"features": [target]} if target else sig), basis=ctx.basis, map_id=sgg)
-        with left:
-            if naver_map.available():
-                names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
-                ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
-                if ev.auth_failed:
-                    st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
-            else:
-                if st.session_state.get("naver_auth_failed"):
-                    st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
-                ev = render_leaflet(**kw)
-            st.caption("경계는 브이월드(국토교통부) 자료이고, 좌표는 이 세션에만 둡니다.")
+                  bbox=_bbox({"features": [target]} if target else sig), basis=ctx.basis, map_id=sgg, height=MAP_HEIGHT)
+        if naver_map.available():
+            names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
+            ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
+            if ev.auth_failed:
+                st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
+        else:
+            if st.session_state.get("naver_auth_failed"):
+                st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
+            ev = render_leaflet(**kw)
+        st.caption("경계는 브이월드(국토교통부) 자료이고, 좌표는 이 세션에만 둡니다.")
     if ev.pick:
-        # 다시 그리지 않는다: 오른쪽 상세 칸은 아래에서 이 값을 읽어 이번 실행에 바로 그린다.
+        # 다시 그리지 않는다: 아래 상세는 이 값을 읽어 이번 실행에 바로 그린다.
         st.session_state["map_pick"] = ev.pick
     if ev.dong:
         st.session_state["map_dong"] = ev.dong
     clicked_emd = st.session_state.get("map_dong")
     clicked_emd = clicked_emd if clicked_emd and clicked_emd.startswith(sgg) else None
 
-    with right:
-        if clicked_emd:
-            _dong_panel(ctx, clicked_emd, queried)
-        pick = st.session_state["map_pick"]
-        if pick is not None and not parcels.empty and (parcels["parcel_key"] == pick).any():
-            _building_panel(parcels[parcels["parcel_key"] == pick], pick)
-        elif not clicked_emd:
-            st.caption("핀을 누르면 건물 상세가, 읍·면·동 경계를 누르면 그 동 정보가 여기에 나옵니다. 아래 표에서 행을 골라도 됩니다.")
+    if clicked_emd:
+        _dong_panel(ctx, clicked_emd, queried)
+    pick = st.session_state["map_pick"]
+    if pick is not None and not parcels.empty and (parcels["parcel_key"] == pick).any():
+        _building_panel(parcels[parcels["parcel_key"] == pick], pick)
+    elif not clicked_emd:
+        st.caption("핀을 누르면 건물 상세가, 읍·면·동 경계를 누르면 그 동 정보가 지도 아래에 나옵니다. 아래 표에서 행을 골라도 됩니다.")
 
     if parcels.empty:
         if res is None or res.df.empty:
@@ -182,7 +182,7 @@ def _building_panel(rows: pd.DataFrame, pick: str) -> None:
     else:
         i = 0
     row = rows.iloc[i]
-    detail_panel(row, compact=True, key_prefix="map-")
+    detail_panel(row, compact=False, key_prefix="map-")
     pk = str(row["mgmBldrgstPk"])
     pins: set = st.session_state["letter_pins"]
     if pk in pins:
@@ -237,7 +237,7 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
 
 
 def render_leaflet(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], focus: str | None,
-                   bbox: list | None, basis: str, map_id: str, height: int = 620) -> MapEvent:
+                   bbox: list | None, basis: str, map_id: str, height: int = MAP_HEIGHT) -> MapEvent:
     """네이버 지도와 같은 입력·출력(MapEvent). st_folium은 마지막 클릭을 계속 돌려주므로 바뀐 것만 알린다."""
     m = leaflet_map(sigungu=sigungu, emd=emd, emd_style=emd_style, parcels=parcels, bbox=bbox, basis=basis)
     hit = next((p for p in parcels if p["key"] == focus), None) if focus else None
