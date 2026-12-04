@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from core import boundaries, building_api
+from core import boundaries, building_api, regions
 
 APP = str(Path(__file__).resolve().parents[1] / "app" / "main.py")
 
@@ -349,7 +349,7 @@ def test_notice_region_applied_to_region_picker(fakes, wheels):
     at.run()
     assert not at.exception
     assert wheels.val("sido") == "경기도" and wheels.val("city") == "수원시"
-    assert wheels.val("gu") == "장안구" and at.checkbox(key="home-all-41111").value is True
+    assert wheels.val("gu") == "장안구" and len(at.multiselect(key="home-dongs-41111").value) == 11  # 전체는 목록에 모두 고른 것으로
 
 
 def test_home_review_editor_shows_period_warning_and_sources(fakes):
@@ -386,7 +386,7 @@ def test_upload_review_then_start(fakes, member):
     at.session_state["draft"] = draft
     at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 3}
     at.run()
-    assert any(h.value == "조회 범위" for h in at.subheader) and at.checkbox(key="home-all-11110").value is True
+    assert any(h.value == "조회 범위" for h in at.subheader) and len(at.multiselect(key="home-dongs-11110").value) == 87
     start = at.button(key="home-start")
     assert start.disabled is True
     assert any("검수 완료로 저장" in c.value for c in at.caption)  # 왜 잠겼는지 안내
@@ -397,7 +397,7 @@ def test_upload_review_then_start(fakes, member):
 
     assert [s.notice.notice_id for s in saved.list_notices(member["account_id"])] == ["uploaded-review"]  # 계정에 저장
     assert at.button(key="home-start").disabled is False  # 저장 뒤에도 버튼이 남고 열린다(고른 읍·면·동 유지)
-    assert at.checkbox(key="home-all-11110").value is True
+    assert len(at.multiselect(key="home-dongs-11110").value) == 87
     at.run()
     assert any("card-sum" in m.value and "검수 완료" in m.value for m in at.markdown)  # 검수 카드는 요약 한 줄로 접힌다
     at.session_state["draft"] = dict(draft, notice=n.model_copy(update={"notice_id": "second"}))
@@ -411,9 +411,40 @@ def test_heading_shows_gu_and_dong(fakes):
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "›" in head and "모든 동" in head and 'class="crumb-dong"' in head
     n = at.session_state["_motion"]["crumb"]["n"]
-    at.checkbox(key="work-all-11110").uncheck().run()
+    at.multiselect(key="work-dongs-11110").set_value(["10100"]).run()
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "청운동" in head and at.session_state["_motion"]["crumb"]["n"] == n + 1  # 전체를 풀면 고른 동으로
+
+
+def test_dong_picker_has_no_all_checkbox_and_warns_on_many(fakes):
+    """읍·면·동은 다중선택 하나(전체 체크박스 없음). 6곳 이상(목록의 Select all 포함)이면 대장 조회가 오래 걸린다고 알린다."""
+    at = open_work()
+    at.button(key="card-w3scope-edit").click().run() if not any(b.label == "건축물대장 조회" for b in at.button) else None
+    assert not any(c.key and "-all-" in c.key for c in at.checkbox)
+    pick = at.multiselect(key="work-dongs-11110")
+    codes = [c for c, _ in regions.list_bjdong("11110")]
+    pick.set_value(codes[:5]).run()
+    assert not any("6곳 이상" in i.value for i in at.info)
+    at.multiselect(key="work-dongs-11110").set_value(codes[:6]).run()
+    assert any("6곳 이상" in i.value for i in at.info)
+    at.multiselect(key="work-dongs-11110").set_value(codes).run()  # 모두 고르면 '전체'와 같다(조회 전 건물 수 확인 등)
+    assert at.session_state["region"]["all"] is True and any("6곳 이상" in i.value for i in at.info)
+
+
+def test_scope_card_has_no_condition_editor(fakes):
+    """조회 범위 카드에는 조건 편집기가 없다(조건은 공고 검수·전체 관리에서 고친다)."""
+    from core.conditions import NoticeConditions
+
+    at = new_app()
+    at.run()
+    at.session_state["draft"] = {"notice": NoticeConditions(notice_id="editor-check", local_gov="서울특별시 종로구",
+                                                            sigungu_codes=["11110"], min_years=30)}
+    at.session_state["region"] = {"sgg": "11110", "all": False, "dongs": ["10100"], "v": 1}
+    at.session_state["stage"] = "work"
+    at.run()
+    assert not at.exception and at.session_state["notice-11110-False"] == "editor-check"  # 공고(초안)가 골라져 있어도
+    assert not any("조건 편집" in e.label for e in at.expander)
+    assert not any(b.label == "고친 조건 적용" for b in at.button)
 
 
 def test_home_step_bar_locks_later_steps():

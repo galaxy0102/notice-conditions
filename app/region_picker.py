@@ -76,9 +76,8 @@ def _push(prefix: str, s: dict) -> None:
     ss[f"{prefix}-sido"] = loc[0] if loc else None
     ss[f"{prefix}-city"] = loc[1] if loc else None
     ss[f"{prefix}-gu"] = loc[2] if loc else None
-    if loc:
-        ss[f"{prefix}-all-{s['sgg']}"] = s["all"]
-        ss[f"{prefix}-dongs-{s['sgg']}"] = list(s["dongs"])
+    if loc:  # '전체'는 목록에 모두 고른 것으로 보여 준다(따로 체크박스를 두지 않는다)
+        ss[f"{prefix}-dongs-{s['sgg']}"] = [c for c, _ in regions.list_bjdong(s["sgg"])] if s["all"] else list(s["dongs"])
     ss[f"{prefix}-v"] = s["v"]
 
 
@@ -183,18 +182,24 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
     return _commit(prefix, sgg, all_sel, dongs)
 
 
+SLOW_DONGS = 6  # 이만큼 고르면 건축물대장 조회가 눈에 띄게 오래 걸린다
+
+
 def _dong_widgets(box, prefix: str, sgg: str) -> tuple[bool, list[str]]:
+    """읍·면·동 다중선택 하나. 목록의 'Select all'로 모두 고르면 '전체'(all)로 본다."""
     ss = st.session_state
     names = dict(regions.list_bjdong(sgg))
-    all_sel = box.checkbox(f"읍·면·동 전체 ({len(names)}곳)", key=f"{prefix}-all-{sgg}")
-    if all_sel:
-        return True, []
     dk = f"{prefix}-dongs-{sgg}"
     if dk in ss:
         ss[dk] = [d for d in ss[dk] if d in names]
-    return False, box.multiselect(
+    dongs = box.multiselect(
         "읍·면·동(여러 개)", list(names), key=dk, format_func=names.get, placeholder="동을 고르세요(이름 입력해 찾기)"
     )
+    if len(dongs) >= SLOW_DONGS:
+        box.info(f"읍·면·동을 {SLOW_DONGS}곳 이상 고르면 건축물대장을 불러오는 데 시간이 다소 걸립니다.", icon=":material/schedule:")
+    if names and set(dongs) == set(names):
+        return True, []
+    return False, dongs
 
 
 def _commit(prefix: str, sgg: str | None, all_sel: bool, dongs: list[str]) -> Region:
@@ -209,7 +214,7 @@ def _sync(prefix: str) -> dict:
     """위젯 값을 지금 선택에 맞춘다. 다른 화면에 다녀오면 Streamlit이 읍·면·동 위젯 값을 지우는데,
     그대로 두면 빈 선택이 지역에 덮어써지므로 그때도 다시 채운다."""
     s, ss = state(), st.session_state
-    dropped = bool(s["sgg"]) and f"{prefix}-all-{s['sgg']}" not in ss
+    dropped = bool(s["sgg"]) and f"{prefix}-dongs-{s['sgg']}" not in ss
     if ss.get(f"{prefix}-v") != s["v"] or f"{prefix}-sido" not in ss or dropped:
         _push(prefix, s)
     return s

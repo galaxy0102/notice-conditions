@@ -1,4 +1,4 @@
-"""Phase 2 지역 선택: 더미 항목 없음, '읍·면·동 전체'면 개별 선택 숨김."""
+"""Phase 2 지역 선택: 더미 항목 없음, 읍·면·동은 다중선택 하나(전체 체크박스 없음)."""
 
 import pytest
 from playwright.sync_api import Page, expect
@@ -27,7 +27,7 @@ def test_no_dummy_option_in_any_listbox(app_server, page: Page):
     assert option_texts(page) and not any(t in DUMMY for t in option_texts(page))
 
 
-def test_all_dongs_hides_multiselect(app_server, page: Page):
+def test_dongs_are_one_multiselect(app_server, page: Page):
     url, _ = app_server
     start_guest(page, url)
     open_region(page)
@@ -35,7 +35,4 @@ def test_all_dongs_hides_multiselect(app_server, page: Page):
     page.get_by_role("option", name="종로구", exact=True).first.click(timeout=WAIT)
     dongs = page.get_by_role("combobox", name="읍·면·동(여러 개)")
     expect(dongs).to_be_visible(timeout=WAIT)
-    page.get_by_text("읍·면·동 전체 (87곳)").click()
-    expect(dongs).to_have_count(0, timeout=WAIT)
-    page.get_by_text("읍·면·동 전체 (87곳)").click()
-    expect(dongs).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("읍·면·동 전체", exact=False)).to_have_count(0)  # 모두 고르기는 목록의 Select all로
