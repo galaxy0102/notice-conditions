@@ -1,0 +1,6 @@
+---
+description: 이전 작업(Claude Code) 인계 메모 위치
+alwaysApply: true
+---
+
+작업을 시작하기 전에 `docs/HANDOFF.md`를 읽는다. 지금 상태(브랜치·푸시 여부), 지켜야 할 것(푸시는 사용자가 말할 때만, 키·DATABASE_URL 출력 금지), 실행·테스트 명령, 코드 지도, 다음 작업(지도 개편 요청)이 정리돼 있다. 디자인 기준은 `DESIGN.md`.
