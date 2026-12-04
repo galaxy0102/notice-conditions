@@ -4,13 +4,14 @@ import pandas as pd
 
 from app import tab_region
 from core import building_api, geocode
-from tests.test_app_smoke import fake_items, fakes, open_work, run_query  # noqa: F401 - fixture
+from core.store import saved
+from tests.test_app_smoke import fake_items, fakes, member, open_work, run_query  # noqa: F401 - fixture
 
 
 def test_single_screen_no_section_switch(fakes):  # noqa: F811
     at = run_query(open_work())
     assert not at.segmented_control  # '지역 일괄 대조 | 지도' 나누기 없음
-    assert any("핀을 누르면 건물 상세가" in c.value for c in at.caption)  # 오른쪽 '선택한 건물' 안내
+    assert any("핀을 누르면 건물 상세가" in c.value for c in at.caption)  # 지도 아래 '선택한 건물' 안내
     assert any("경계는 브이월드" in c.value for c in at.caption)  # 지도 자리
     assert at.get("data_editor")  # 후보 표(대조표, 맨 앞에 지도 표시 체크)
     assert any(b.label == "지도에 건물 표시" for b in at.button)
@@ -42,6 +43,19 @@ def test_row_select_focuses_map(monkeypatch):
     assert tab_region.focus_row(df, [1]) is False  # 같은 선택이 남아 있어도 다시 옮기지 않는다(핀 클릭이 우선)
 
 
+def test_save_building_list_sits_between_excel_and_csv(fakes, member):  # noqa: F811
+    at = open_work()
+    at.session_state["account"] = member
+    run_query(at)
+    labels = [d.label for d in at.download_button]
+    assert labels.index("Excel 내려받기") < labels.index("CSV 내려받기")
+    at.button(key="cand-list-save").click().run()
+    assert not at.exception
+    assert saved.list_building_lists(member["account_id"])
+    at.button(key="step-3").click().run()
+    assert all(b.key != "cand-list-save" for b in at.button)
+
+
 def test_pick_shows_wrapping_comparison_table(fakes):  # noqa: F811
     at = run_query(open_work())
     df, _ = building_api.to_dataframe(fake_items("10100"))
@@ -49,5 +63,5 @@ def test_pick_shows_wrapping_comparison_table(fakes):  # noqa: F811
     at.run()
     assert not at.exception
     assert any("선택한 건물" in h.value for h in at.subheader)
-    # '조건별 비교'는 좁은 오른쪽 칸에서도 줄바꿈되는 st.table(st.dataframe은 칸 너비에서 글자가 잘린다)
+    # '조건별 비교'는 줄바꿈되는 st.table(st.dataframe은 칸 너비에서 글자가 잘린다)
     assert any("조건" in t.value.columns for t in at.table)

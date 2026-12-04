@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from datetime import date
 import re
 
 import pandas as pd
@@ -116,18 +115,6 @@ def _filters(ctx: Ctx, df: pd.DataFrame) -> targets.Filters:
     if pins and _kept(st.checkbox, f"지도에서 추가한 건물만 ({len(pins)}건)", "pins", True):
         f.pins = pins
     return f
-
-
-def _save_list(ctx: Ctx, chosen: pd.DataFrame) -> None:
-    """고른 건물을 계정에 목록으로 저장(처음 화면 '저장한 내역'에서 다시 불러온다)."""
-    with st.popover("이 건물 목록 저장", icon=":material/bookmark_add:"):
-        label = st.text_input("목록 이름", value=f"{ctx.region_label} {date.today():%Y-%m-%d}", key="letter-list-name")
-        if st.button("저장", key="letter-list-save", type="primary"):
-            saved.save_building_list(
-                account.current()["account_id"], ctx.sigungu_cd, label.strip() or "건물 목록", ctx.basis,
-                ctx.notice.notice_id if ctx.notice else None, ctx.bjdong_cds, targets.column(chosen, targets.PK).tolist(),
-            )
-            st.toast("건물 목록을 저장했습니다. 처음 화면 '저장한 내역'에서 불러올 수 있습니다.")
 
 
 def _default() -> dict:
@@ -456,8 +443,6 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         )
         if st.session_state.get("letter_list_label"):
             st.caption(f"저장한 건물 목록 '{st.session_state['letter_list_label']}'을 불러왔고, 목록 밖 건물은 빼 두었습니다.")
-        if account.is_member() and not chosen.empty:
-            _save_list(ctx, chosen)
         if chosen.empty:
             st.info("발송할 건물을 하나 이상 고르세요.")
         else:
