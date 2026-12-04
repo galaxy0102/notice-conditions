@@ -64,6 +64,23 @@ def test_available_needs_key_and_no_auth_failure(monkeypatch, key, failed, want)
     assert naver_map.available() is want
 
 
+def test_pin_address_is_plat_only():
+    """핀 옆에 뜨는 글은 지번 주소만. 상태 이름·'외 N동'은 상세 창으로 보낸다."""
+    items = naver_map.parcel_items(_mapped(), "11110", "notice")
+    assert items[0]["address"] == "서울특별시 종로구 0번지"
+    assert "외 1동" not in items[0]["address"] and "·" not in items[0]["address"]
+    assert "InfoWindow" in naver_map.JS and "p.address" in naver_map.JS
+    assert "title: p.address" in naver_map.JS
+
+
+def test_unselected_pins_are_dim_when_a_selection_exists():
+    items = naver_map.parcel_items(_mapped(), "11110", "notice", highlight={"p0", "p5"})
+    dim = {p["key"] for p in items if p["dim"]}
+    assert dim == {"p1", "p2", "p3", "p4", "p6"}
+    assert all(not p["dim"] for p in naver_map.parcel_items(_mapped(), "11110", "notice"))
+    assert "p.dim" in naver_map.JS and "svgs_dim" in naver_map.JS
+
+
 def test_picked_parcels_are_marked_big():
     """대조표에서 체크한 건물(대장PK)이 있는 필지는 크게(picked), 그 필지의 다른 동이어도 같다."""
     items = naver_map.parcel_items(_mapped(), "11110", "notice", picks={"pk0b", "pk5"})

@@ -255,22 +255,70 @@ def _bulk_picks(pks: list[str], on: bool) -> None:
     picks: set = st.session_state.setdefault("map_picks", set())
     picks.update(pks) if on else picks.difference_update(pks)
     st.session_state["map_picks_rev"] = st.session_state.get("map_picks_rev", 0) + 1  # 체크 위젯을 새 값으로 다시 그린다
+    if not on:  # 전체 해제면 행 상세·핀 강조도 거둔다
+        st.session_state["map_focus_pk"] = st.session_state["map_pick"] = st.session_state["map_focus"] = None
+        st.session_state["map_table_sel"] = None
 
 
 def focus_row(df: pd.DataFrame, rows: list[int]) -> bool:
     """표에서 고른 행의 필지로 지도 선택·이동. 선택이 '바뀌었을 때'만 덮어쓴다(표 선택은 남아 있으므로, 핀 클릭이 우선)."""
     ss = st.session_state
-    key = None
+    key = pk = None
     if rows:
         r = df.iloc[rows[0]]
-        key = r["parcel_key"] if "parcel_key" in df else geocode.parcel_key(r)
-    if key == ss.get("map_table_sel"):
+        key = r["parcel_key"] if "parcel_key" in df.columns else geocode.parcel_key(r)
+        if "mgmBldrgstPk" in df.columns and pd.notna(r["mgmBldrgstPk"]):
+            pk = str(r["mgmBldrgstPk"])
+    token = (key, pk)
+    if token == ss.get("map_table_sel"):
         return False
-    ss["map_table_sel"] = key
+    ss["map_table_sel"] = token
+    if pk:
+        ss["map_focus_pk"] = pk
     if key is None or key == ss.get("map_pick"):
         return False
     ss["map_pick"] = ss["map_focus"] = key
     return True
+
+
+def _focus_index(df: pd.DataFrame, pks: list[str]) -> int | None:
+    """상세를 펼칠 행. 마지막으로 고른 대장PK, 없으면 지도에서 누른 필지의 첫 건물."""
+    ss = st.session_state
+    focus_pk = ss.get("map_focus_pk")
+    if focus_pk in pks:
+        return pks.index(focus_pk)
+    pick = ss.get("map_pick")
+    if not pick:
+        return None
+    for i in range(len(df)):
+        r = df.iloc[i]
+        key = r["parcel_key"] if "parcel_key" in df.columns and pd.notna(r["parcel_key"]) else geocode.parcel_key(r)
+        if key == pick:
+            ss["map_focus_pk"] = pks[i]
+            return i
+    return None
+
+
+def _letter_buttons(row: pd.Series) -> None:
+    pk = str(row["mgmBldrgstPk"])
+    pins: set = st.session_state.setdefault("letter_pins", set())
+    if pk in pins:
+        if st.button("안내문 대상에서 빼기", key=f"letter-drop-{pk}"):
+            pins.discard(pk)
+            st.rerun()
+    elif row["status"] in ("CANDIDATE", "NEEDS_CHECK") and st.button("안내문 대상에 넣기", key=f"letter-add-{pk}"):
+        pins.add(pk)
+        st.rerun()
+    if pins:
+        st.caption(f"지도에서 고른 안내문 대상은 {len(pins)}건이며 '3 안내문' 단계에서 씁니다.")
+
+
+def _editor(part: pd.DataFrame, key: str):
+    return st.data_editor(
+        part, hide_index=True, use_container_width=True, key=key,
+        disabled=[c for c in part.columns if c != "지도에 표시"],
+        column_config={"지도에 표시": st.column_config.CheckboxColumn("지도", width="small", help="지도에서 이 건물 핀을 골라 표시")},
+    )
 
 
 def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
@@ -283,16 +331,26 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
     b1, b2, cap = st.columns([1, 1, 4], vertical_alignment="center")
     b1.button("전체 선택", key="map-select-all", on_click=_bulk_picks, args=(pks, True), disabled=not pks)
     b2.button("전체 해제", key="map-clear-all", on_click=_bulk_picks, args=(pks, False), disabled=not picks)
-    cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 맨 앞 칸을 체크하면 지도에서 그 건물 핀이 커지고, 마지막으로 체크한 건물로 지도가 옮겨 가 상세가 나옵니다.")
+    cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 고른 핀은 색이 남고 나머지는 회색이 됩니다. "
+                "여러 건물이면 그 핀이 모두 보이게 지도가 맞춰지고, 상세는 마지막으로 고른 행 아래에 나옵니다.")
     st.markdown("**대조표**")
     table = _with_map_checks(result_table(df), picks)
     sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:8]  # 행이 바뀌면(필터·재조회) 체크 위젯을 새로
-    edited = st.data_editor(
-        table, hide_index=True, use_container_width=True, key=f"table-{ctx.sigungu_cd}-{sig}-{st.session_state.get('map_picks_rev', 0)}",
-        disabled=[c for c in table.columns if c != "지도에 표시"],
-        column_config={"지도에 표시": st.column_config.CheckboxColumn("지도", width="small", help="지도에서 이 건물 핀을 크게 표시")},
-    )
-    now = {pk for pk, on in zip(pks, edited["지도에 표시"].tolist()) if on}
+    rev = st.session_state.get("map_picks_rev", 0)
+    focus_i = _focus_index(df, pks)
+    base = f"table-{ctx.sigungu_cd}-{sig}-{rev}-{focus_i if focus_i is not None else 'all'}"
+    if focus_i is None:
+        flags = _editor(table, base)["지도에 표시"].tolist()
+    else:
+        top, bot = table.iloc[:focus_i + 1], table.iloc[focus_i + 1:]
+        flags = _editor(top, base + "-a")["지도에 표시"].tolist()
+        with st.container(key="cmp-detail"):
+            with st.expander("선택한 건물", expanded=True):
+                detail_panel(df.iloc[focus_i], key_prefix="map-")
+                _letter_buttons(df.iloc[focus_i])
+        if len(bot):
+            flags += _editor(bot, base + "-b")["지도에 표시"].tolist()
+    now = {pk for pk, on in zip(pks, flags) if on}
     before = picks & set(pks)
     if now != before:
         added = [pk for pk in pks if pk in now - before]

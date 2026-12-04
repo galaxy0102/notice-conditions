@@ -1,5 +1,5 @@
 """2단계 '후보 건물': 카드 「조회 범위」(읍·면·동·공고·판정 설정, 조회 뒤에는 요약 한 줄로 접힘) → 카드 「후보 건물」
-(판정 근거·현황 → 지도(왼쪽)·선택한 동/건물(오른쪽) → 대조표·내려받기 → [안내문 만들기])."""
+(판정 근거·현황 → 지도(가로 전체) → 대조표. 고른 건물 상세는 그 행 아래 → 내려받기 → 오른쪽 아래 [안내문 만들기 →])."""
 
 from __future__ import annotations
 
@@ -33,7 +33,12 @@ def render() -> Ctx:
         map_view.render(ctx, res)  # 결과가 없어도 경계는 그린다(지도에서 동을 눌러 조회할 수 있게)
         if res is not None and not res.df.empty:
             tab_region.result_list(ctx, res, view)
-        if has:
-            st.button("안내문 만들기", type="secondary" if open_ else "primary", key="to-letters",
-                      on_click=lambda: ss.update(screen="letters"))
+        if has:  # 카드 맨 아래 오른쪽: 다음 단계로 넘어가는 버튼(왼쪽에 어디로 가는지 한 줄)
+            with st.container(key="next-step", horizontal=True, horizontal_alignment="distribute",
+                              vertical_alignment="center"):
+                st.markdown('<p class="next-hint">다음 단계 <b>3 안내문</b> · 고른 건물에 보낼 안내문을 만듭니다</p>',
+                            unsafe_allow_html=True)
+                st.button("안내문 만들기", type="secondary" if open_ else "primary", key="to-letters",
+                          icon=":material/arrow_forward:", icon_position="right",
+                          on_click=lambda: ss.update(screen="letters"))
     return ctx

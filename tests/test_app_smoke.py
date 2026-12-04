@@ -247,6 +247,8 @@ def test_scope_card_folds_after_query(fakes):
     assert not any(b.label == "건축물대장 조회" for b in at.button)
     assert any("card-sum" in m.value and "읍·면·동" in m.value and "조례 기준" in m.value for m in at.markdown)
     assert at.button(key="to-letters").proto.type == "primary"
+    assert "arrow_forward" in at.button(key="to-letters").proto.icon  # 다음 단계로 넘어가는 버튼: 오른쪽 화살표
+    assert any("다음 단계" in m.value and "안내문" in m.value for m in at.markdown)
     assert any(h.value == "후보 건물" for h in at.subheader)
     at.button(key="card-w3scope-edit").click().run()  # 바꾸기: 다시 열면 조회 버튼이 파랑, 안내문 만들기는 흰 버튼
     assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"

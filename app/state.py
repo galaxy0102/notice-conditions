@@ -23,7 +23,7 @@ from core.ordinances import OrdinanceConditions
 #   account       app/account.py: {"account_id", "login_id", "guest"}
 #   실무용(기존 이름 유지): stage 'home'|'work' · screen 'region'|'letters'|'report' · region(app/region_picker)
 #     · draft·reviewed·pending_notice(공고) · KEYS 아래(대장·판정) · map_*(지도) · letter_*(안내문) · rp_*(보고서)
-#   일반인용: general.* (app/general/) · general.autosearch(경로 1 → 경로 2로 넘긴 시군구, 한 번 쓰고 지움)
+#   일반인용: general.* (app/general/) · g2-open(경로 2에서 펼친 단계 1~4. 경로 1은 검색 없이 1로 연다)
 MODE = "shared.mode"
 MODES = {"general": "일반인용", "work": "실무용", "saved": "전체 관리"}
 

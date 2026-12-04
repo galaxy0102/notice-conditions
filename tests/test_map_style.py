@@ -14,6 +14,11 @@ def test_pin_svg_has_fixed_viewbox_label_and_symbol():
         assert h * 30 == w * 40  # 가로·세로 비율 고정(찌그러지지 않게)
 
 
+def test_dim_pin_is_grey():
+    svg = ms.pin_svg("CANDIDATE", dim=True)
+    assert ms.DIM in svg and ms.COLORS["CANDIDATE"] not in svg and 'opacity="0.55"' in svg
+
+
 def test_pin_svg_size_keeps_ratio():
     w, h = map(int, re.search(r'width="(\d+)" height="(\d+)"', ms.pin_svg("CANDIDATE", 24)).groups())
     assert (w, h) == (24, 32)

@@ -10,7 +10,7 @@ from tests.test_app_smoke import fake_items, fakes, open_work, run_query  # noqa
 def test_single_screen_no_section_switch(fakes):  # noqa: F811
     at = run_query(open_work())
     assert not at.segmented_control  # '지역 일괄 대조 | 지도' 나누기 없음
-    assert any("핀을 누르면 건물 상세가" in c.value for c in at.caption)  # 오른쪽 '선택한 건물' 안내
+    assert any("그 행 아래" in c.value for c in at.caption)  # 상세는 대조표에서 그 건물 행 아래
     assert any("경계는 브이월드" in c.value for c in at.caption)  # 지도 자리
     assert at.get("data_editor")  # 후보 표(대조표, 맨 앞에 지도 표시 체크)
     assert any(b.label == "지도에 건물 표시" for b in at.button)
@@ -36,9 +36,10 @@ def test_geocode_only_on_button(fakes, monkeypatch):  # noqa: F811
 def test_row_select_focuses_map(monkeypatch):
     state = {"map_pick": None, "map_focus": None}
     monkeypatch.setattr(tab_region.st, "session_state", state)
-    df = pd.DataFrame({"parcel_key": ["a", "b"]})
+    df = pd.DataFrame({"parcel_key": ["a", "b"], "mgmBldrgstPk": ["pa", "pb"]})
     assert tab_region.focus_row(df, [1]) is True
     assert state["map_focus"] == state["map_pick"] == "b"
+    assert state["map_focus_pk"] == "pb"
     assert tab_region.focus_row(df, [1]) is False  # 같은 선택이 남아 있어도 다시 옮기지 않는다(핀 클릭이 우선)
 
 
@@ -48,6 +49,7 @@ def test_pick_shows_wrapping_comparison_table(fakes):  # noqa: F811
     at.session_state["map_pick"] = geocode.parcel_key(df.iloc[0])
     at.run()
     assert not at.exception
+    assert any(e.label == "선택한 건물" for e in at.expander)  # 대조표 위 펼침(기본으로 열림)
     assert any("선택한 건물" in h.value for h in at.subheader)
     # '조건별 비교'는 좁은 오른쪽 칸에서도 줄바꿈되는 st.table(st.dataframe은 칸 너비에서 글자가 잘린다)
     assert any("조건" in t.value.columns for t in at.table)

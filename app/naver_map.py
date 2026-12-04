@@ -28,6 +28,7 @@ CSS = """
 .nm-tip{position:absolute;left:10px;top:10px;z-index:100;background:#fff;color:var(--ink,#1e2124);padding:5px 10px;border-radius:var(--r-sm,10px);font-size:13px;border:1px solid var(--line,#d6dae0);box-shadow:0 8px 24px -12px rgba(30,33,36,.22);pointer-events:none}
 .nm-msg{position:absolute;inset:0;z-index:101;display:grid;place-items:center;background:var(--bg,#f4f5f7);color:var(--ink-2,#58616a);font-size:15px;padding:16px;text-align:center}
 .nm-tip[hidden],.nm-msg[hidden]{display:none}
+.nm-addr{padding:6px 10px;font:13px/1.4 var(--font,system-ui),sans-serif;color:var(--ink,#1e2124);white-space:nowrap}
 .nm-bubble{display:grid;place-items:center;border-radius:50%;background:rgba(46,125,50,.88);color:#fff;font:700 13px/1 var(--font,system-ui),sans-serif;
   border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);cursor:pointer;transform:translate(-50%,-50%)}
 """
@@ -73,6 +74,19 @@ function style(root, f) {
 function clearMarkers(root) { for (const m of root._markers.values()) m.setMap(null); root._markers.clear(); }
 function clearBubbles(root) { root._bubbles.forEach(b => b.setMap(null)); root._bubbles = []; }
 
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function openAddr(root, map, latlng, p) {
+  const N = naver.maps;
+  if (!p.address) return;
+  if (!root._info) root._info = new N.InfoWindow({
+    borderWidth: 0, backgroundColor: '#fff', anchorSkew: true, disableAutoPan: true, pixelOffset: new N.Point(0, -4),
+  });
+  root._info.setContent('<div class="nm-addr">' + esc(p.address) + '</div>');
+  root._info.open(map, latlng);
+}
+
 function layer(root) {
   const N = naver.maps, map = root._map, d = root._data;
   if (map.getZoom() >= PIN_ZOOM) {
@@ -83,13 +97,18 @@ function layer(root) {
       if (!view.hasLatLng(ll)) continue;
       want.add(p.key);
       if (root._markers.has(p.key)) continue;
-      const w = p.picked ? d.big : 30, h = Math.round(w * 4 / 3);  // 대조표에서 체크한 건물은 크게, 맨 위에
-      const m = new N.Marker({position: ll, map, title: p.label, zIndex: (p.picked ? 100 : 10) - (d.order[p.status] || 0),
-        icon: {content: (p.picked ? d.svgs_big : d.svgs)[p.status], size: new N.Size(w, h), anchor: new N.Point(w / 2, h)}});
-      N.Event.addListener(m, 'click', () => root._set('pick', p.key));
+      const w = p.dim ? 30 : (p.picked ? d.big : 30), h = Math.round(w * 4 / 3);  // 고른 핀만 색·크기, 나머지는 회색
+      const m = new N.Marker({position: ll, map, title: p.address, zIndex: p.dim ? 1 : ((p.picked ? 100 : 10) - (d.order[p.status] || 0)),
+        icon: {content: (p.dim ? d.svgs_dim : (p.picked ? d.svgs_big : d.svgs))[p.status], size: new N.Size(w, h), anchor: new N.Point(w / 2, h)}});
+      N.Event.addListener(m, 'click', () => { root._set('pick', p.key); openAddr(root, map, ll, p); });
       root._markers.set(p.key, m);
     }
     for (const [k, m] of root._markers) if (!want.has(k)) { m.setMap(null); root._markers.delete(k); }
+    if (root._pendingAddr && root._markers.has(root._pendingAddr)) {
+      const p = d.parcels.find(x => x.key === root._pendingAddr);
+      if (p) openAddr(root, map, root._markers.get(root._pendingAddr).getPosition(), p);
+      root._pendingAddr = null;
+    }
   } else {
     clearMarkers(root);
     if (root._bubbles.length) return;
@@ -133,11 +152,11 @@ function draw(root) {
   const bs = JSON.stringify(d.bbox);
   if (d.bbox && root._bbox !== bs) {
     root._bbox = bs;
-    map.fitBounds(new N.LatLngBounds(new N.LatLng(d.bbox[0][0], d.bbox[0][1]), new N.LatLng(d.bbox[1][0], d.bbox[1][1])));
+    map.fitBounds(new N.LatLngBounds(new N.LatLng(d.bbox[0][0], d.bbox[0][1]), new N.LatLng(d.bbox[1][0], d.bbox[1][1])), {margin: 32});
   }
   if (d.focus && root._focus !== d.focus) {
     const p = d.parcels.find(x => x.key === d.focus);
-    if (p) { map.setCenter(new N.LatLng(p.lat, p.lng)); map.setZoom(18); }
+    if (p) { map.setCenter(new N.LatLng(p.lat, p.lng)); map.setZoom(18); root._pendingAddr = d.focus; }
   }
   root._focus = d.focus || null;
   layer(root);
@@ -171,18 +190,22 @@ def available() -> bool:
     return bool(key_id()) and not st.session_state.get("naver_auth_failed")
 
 
-def parcel_items(mapped: pd.DataFrame, sgg: str, basis: str, picks: set | None = None) -> list[dict]:
-    """좌표가 있는 건물 표 → 필지별 핀(가장 우선인 상태로). picks(대장PK)에 든 건물이 있는 필지는 크게(picked)."""
+def parcel_items(mapped: pd.DataFrame, sgg: str, basis: str, picks: set | None = None, highlight: set[str] | None = None) -> list[dict]:
+    """좌표가 있는 건물 표 → 필지별 핀(가장 우선인 상태로). picks에 든 필지는 크게, highlight 밖은 회색(dim)."""
     labels = status_labels(basis)
+    active = {str(k) for k in highlight} if highlight else set()
     out = []
     for key, g in mapped.groupby("parcel_key", sort=False):
         best = min(g["status"], key=PRIORITY.index)
         first = g.iloc[0]
+        dim = bool(active) and str(key) not in active
         out.append({
             "key": str(key), "lat": float(first["lat"]), "lng": float(first["lng"]), "status": best,
             "label": f"{first['platPlc']} · {labels[best]}" + (f" 외 {len(g) - 1}동" if len(g) > 1 else ""),
+            "address": "" if pd.isna(first.get("platPlc")) else str(first.get("platPlc") or ""),
             "emd_cd": boundaries.emd_code(sgg, str(first["bjdongCd"])),
-            "picked": bool(picks) and "mgmBldrgstPk" in g and bool(set(g["mgmBldrgstPk"].astype(str)) & picks),
+            "picked": (not dim) and bool(picks) and "mgmBldrgstPk" in g and bool(set(g["mgmBldrgstPk"].astype(str)) & picks),
+            "dim": dim,
         })
     return out
 
@@ -199,7 +222,7 @@ def dong_bubbles(items: list[dict], names: dict[str, str] | None = None) -> list
 def render(*, key: str, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], dongs: list[dict],
            focus: str | None, bbox: list | None, basis: str, map_id: str, height: int = 620) -> MapEvent:
     labels = status_labels(basis)
-    sig = hashlib.sha1(json.dumps([(p["key"], p["status"], p.get("picked", False)) for p in parcels]).encode()).hexdigest()[:12]
+    sig = hashlib.sha1(json.dumps([(p["key"], p["status"], p.get("picked", False), p.get("dim", False)) for p in parcels]).encode()).hexdigest()[:12]
     res = _component(
         key="naver-map",
         data={
@@ -207,6 +230,7 @@ def render(*, key: str, sigungu: dict, emd: dict, emd_style: dict[str, dict], pa
             "dongs": dongs, "focus": focus, "bbox": bbox, "map_id": map_id, "height": height,
             "svgs": {s: pin_svg(s, 30, labels[s]) for s in PRIORITY}, "order": {s: i for i, s in enumerate(PRIORITY)},
             "svgs_big": {s: pin_svg(s, BIG, labels[s]) for s in PRIORITY}, "big": BIG,  # 대조표에서 체크한 건물
+            "svgs_dim": {s: pin_svg(s, 30, labels[s], dim=True) for s in PRIORITY},
             "legend": legend_html(basis),
         },
         on_pick_change=lambda: None, on_dong_change=lambda: None, on_auth_failed_change=lambda: None,

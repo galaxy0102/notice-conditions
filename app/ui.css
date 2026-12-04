@@ -105,8 +105,43 @@ html { accent-color: var(--accent); }
 [data-testid="stToast"] { border-radius: var(--r); box-shadow: var(--shadow-float); }
 /* 공고 근거 강조(조건 검수): 옅은 파랑 바탕 + 테두리 */
 [class*="st-key-ev-"] { background: var(--accent-soft); border-radius: var(--r-sm); padding: 6px 10px; }
-/* 일반인 화면: 가운데 좁은 기둥(셸 카드 폭 계열) */
+/* 일반인 화면: 가운데 좁은 기둥(셸 카드 폭 계열). 지금 단계 카드·탭은 파랑 테두리로 두른다. */
 [class*="st-key-gpage"] { max-width: 760px; margin-inline: auto; }
+[class*="st-key-gpage"] [class*="st-key-card-on-"] { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent); }
+[class*="st-key-gpage"] [class*="st-key-stepnav-"] [class*="-cur"] button { border-color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent); }
+/* 지원 사업 찾기: 지금 단계가 아닌 카드는 흐리고, 화살표는 열림·접힘에 따라 위아래로 돈다 */
+[class*="st-key-gpage"] [data-testid="stVerticalBlock"][class*="st-key-card-done-"],
+[class*="st-key-gpage"] [data-testid="stVerticalBlock"][class*="st-key-card-off-"] {
+  filter: blur(2px); transition: filter var(--morph) var(--ease);
+}
+[class*="st-key-gpage"] [data-testid="stVerticalBlock"][class*="st-key-card-done-"]:hover,
+[class*="st-key-gpage"] [data-testid="stVerticalBlock"][class*="st-key-card-off-"]:hover { filter: none; }
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-fold"] button,
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-edit"] button,
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-open"] button {
+  position: relative; width: 36px !important; height: 36px !important; min-height: 36px !important;
+  padding: 0 !important; border-radius: 999px !important; justify-content: center;
+}
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-fold"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-edit"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-open"] button [data-testid="stMarkdownContainer"] {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-fold"] [data-testid="stIconMaterial"],
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-edit"] [data-testid="stIconMaterial"],
+[class*="st-key-gpage"] [class*="st-key-card-g2"][class*="-open"] [data-testid="stIconMaterial"] {
+  display: inline-block; transform-origin: center; font-size: 22px;
+}
+@keyframes chev-down { from { transform: rotate(180deg); } to { transform: rotate(0deg); } }
+@keyframes chev-up { from { transform: rotate(0deg); } to { transform: rotate(180deg); } }
+[class*="st-key-gpage"] [class*="st-key-card-done-"] [class*="-edit"] [data-testid="stIconMaterial"],
+[class*="st-key-gpage"] [class*="st-key-card-off-"] [class*="-open"] [data-testid="stIconMaterial"] {
+  animation: chev-down var(--morph) var(--ease) both;
+}
+[class*="st-key-gpage"] [class*="st-key-card-on-"] [class*="-fold"] [data-testid="stIconMaterial"] {
+  animation: chev-up var(--morph) var(--ease) both;
+}
+[class*="st-key-gpage"] [class*="st-key-g2-center"] { height: 0; margin: 0; overflow: hidden; }
 /* 카드 안 묶음: 테두리 상자(카드 안 카드) 대신 위 구분선 */
 [class*="st-key-letter-rule-"], [class*="st-key-letter-tpl-"], [class*="st-key-cand-"],
 [class*="st-key-sv-notice-"], [class*="st-key-sv-list-"], [class*="st-key-sv-tpl-"], [class*="st-key-sv-gen-"] {
@@ -179,6 +214,9 @@ details > summary [data-testid="stExpanderIcon"] { transition: transform 260ms v
 }
 @keyframes m-spin { to { transform: rotate(360deg); } }
 
+/* ── 대조표: 고른 행 바로 아래 상세 ─────────────────────────────────────── */
+.st-key-cmp-detail { margin: -8px 0 10px; padding: 0 8px 4px 28px; border-left: 3px solid var(--accent); }
+
 /* ── 좁은 화면 ────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
   [data-testid="stMainBlockContainer"] { padding-left: 12px; padding-right: 12px; }
@@ -202,3 +240,13 @@ details > summary [data-testid="stExpanderIcon"] { transition: transform 260ms v
   [data-testid="stMain"] button, details > summary [data-testid="stExpanderIcon"] { transition: none !important; }
   [data-testid="stStatusWidget"] :has(> [data-testid="stStatusWidgetRunningManIcon"])::before { animation-duration: 2.4s; }
 }
+
+/* 후보 건물 카드 맨 아래: 다음 단계로 넘어가는 줄. 위에 선을 긋고 버튼은 오른쪽 끝 */
+.st-key-next-step { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 16px; }
+.st-key-next-step .next-hint { margin: 0; font-size: 15px; color: var(--ink-2); }
+.st-key-next-step .next-hint b { color: var(--ink); font-weight: 600; }
+.st-key-next-step button { min-height: 48px; padding: 0 20px 0 24px; }
+.st-key-next-step button [data-testid="stIconMaterial"] { transition: transform 200ms var(--ease); }
+.st-key-next-step button:hover:not(:disabled) [data-testid="stIconMaterial"] { transform: translateX(3px); }
+@media (prefers-reduced-motion: reduce) { .st-key-next-step button [data-testid="stIconMaterial"] { transition: none; } }
+@media (max-width: 640px) { .st-key-next-step button { width: 100%; } }

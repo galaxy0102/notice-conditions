@@ -122,7 +122,13 @@ def test_j5_candidates_and_map(journey_page: Page):
     assert not page.evaluate("() => !!window.__ncaNaverAuthFailed"), "네이버 지도 인증 실패(웹 서비스 URL 등록 확인)"
     n_feats = len(json.loads((ROOT / "data" / "boundaries" / "11110.geojson").read_text(encoding="utf-8"))["features"])
     assert page.evaluate("() => document.querySelector('.nm-wrap')._map.data.getAllFeature().length") == n_feats
-    click(page.locator(".nm-bubble").first)  # 동 거품 → 줌 16
+    # 조회한 동에 맞추면 줌 16 이상이라 핀이 바로 보일 수 있다. 거품이 있을 때만 한 번 더 확대한다.
+    page.wait_for_function(
+        "() => { const r = document.querySelector('.nm-wrap'); return r && ((r._bubbles && r._bubbles.length) || (r._markers && r._markers.size)); }",
+        timeout=WAIT,
+    )
+    if page.locator(".nm-bubble").count():
+        click(page.locator(".nm-bubble").first)
     page.wait_for_function("() => document.querySelector('.nm-wrap')._markers.size > 0", timeout=WAIT)
     page.locator(".nm-map svg[role=img]").first.click(force=True)
     expect(page.get_by_role("heading", name="선택한 건물")).to_be_visible(timeout=WAIT)

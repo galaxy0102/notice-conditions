@@ -79,14 +79,16 @@ def address_box(key: str, notice: NoticeConditions | None = None) -> general.Gen
     return ss.get(key)
 
 
-def address_card(key: str, card: str, title: str, notice: NoticeConditions | None = None) -> general.GeneralResult | None:
-    """「주소」 카드: 결과가 있으면 '주소 [바꾸기]' 한 줄로 접고, 없거나 [바꾸기]를 누르면 연다."""
+def address_card(key: str, card: str, title: str, notice: NoticeConditions | None = None, *,
+                 chevron: bool = False) -> general.GeneralResult | None:
+    """「주소」 카드: 결과가 있으면 '주소 [바꾸기]' 한 줄로 접고, 없거나 [바꾸기]를 누르면 연다. chevron이면 화살표."""
     ss = st.session_state
     res = ss.get(key)
     if res is not None and not ss.get(f"{key}-edit"):
-        ui.card(card, title, state="done", summary=res.address, on_edit=lambda: ss.update({f"{key}-edit": True}))
+        ui.card(card, title, state="done", summary=res.address, chevron=chevron,
+                on_edit=lambda: ss.update({f"{key}-edit": True}))
         return res
-    with ui.card(card, title):
+    with ui.card(card, title, chevron=chevron):
         return address_box(key, notice)
 
 
@@ -105,6 +107,8 @@ def render() -> None:
         return
     row = result.render(res, key="g-b", note=ss.get(f"{CHECK}-note"))
     if row.button("이 지역 지원 사업 찾기", key="g-to-support", type="primary"):
-        # 지역·주소는 shared.region·shared.address로 넘어가고, 그 지역 지원 사업을 바로 찾는다
-        ss.update({"general.step": "support", "general.autosearch": ss["shared.region"]["sigungu_cd"]})
+        # 지역·주소는 shared.*로 넘어가고, 지원 사업 찾기의 첫 단계(지역)로 간다. 검색은 거기서 누른다.
+        ss.update({"general.step": "support", "g2-open": 1})
+        ss.pop("general.autosearch", None)
+        ss.pop("g-region-from", None)  # 이 건물의 지역을 지역 칸에 다시 채운다
         st.rerun()

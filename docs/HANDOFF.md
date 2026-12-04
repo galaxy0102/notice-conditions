@@ -60,19 +60,17 @@ env -u DATABASE_URL .venv/bin/python -m pytest -m e2e tests/e2e -q -p no:cachepr
 4. 접근성 감사(`.impeccable/audit/2026-12-04T06-46-44Z__project.md`, 14/20) 후 P1 3건 수정: 문서 언어 `ko`, 업로더 낭독 이름, '확인 필요'·'해당 없음' 배지 글자 대비(`--st-check-ink`, `--st-no-ink`).
 5. (be8cdd0) 조회 범위 카드: '읍·면·동 전체' 체크박스 제거(목록의 Select all로 모두 고르면 '전체'로 본다), 6곳 이상 고르면 "건축물대장을 불러오는 데 시간이 다소 걸립니다" 안내(`region_picker.SLOW_DONGS`), 조건 편집기 삭제.
 
-## 6. 다음 작업: 사용자가 요청한 지도 개편 (아직 시작 안 함)
+## 6. 지도 개편 (로컬 반영, 아직 커밋·푸시 안 함)
 
-W3 '후보 건물' 카드의 지도 영역. 지금은 `map_view.render()`가 `st.columns([2, 1])`로 왼쪽 지도, 오른쪽 '선택한 동'·'선택한 건물'(`tab_region.detail_panel(compact=True)`)을 그린다.
+W3 '후보 건물' 지도. `map_view.render()`는 칸을 나누지 않고 지도를 카드 가로 전체에 그린다.
 
-요청 내용(사용자 메시지와 스크린샷 기준):
+1. 오른쪽 칸을 없앴다.
+2. 핀이나 대조표에서 건물을 고르면 '선택한 건물'이 **대조표에서 그 행 바로 아래**에 펼쳐진다(표가 그 행에서 나뉜다). 여러 건물을 고르면 그 핀이 모두 들어오게 맞추고, 고르지 않은 핀은 회색이다. 동을 누르면 '선택한 법정동'은 지도 아래에 나온다.
+3. 핀 옆 글은 지번 주소만. 네이버는 InfoWindow(`p.address`), Leaflet은 popup·tooltip에 같은 주소.
+4. 좌표가 있으면 `view_bbox`가 조회한 동 경계(없으면 핀 범위)로 `fitBounds`한다. 좌표 전에는 예전처럼 `map_zoom_to` 동, 없으면 시·군·구. 동 하나가 화면에 맞으면 줌이 16 이상이라 개수 거품 없이 핀이 바로 보인다(`test_j5`는 거품이 있을 때만 거품을 누른다).
+5. **아직 사용자 확인 전:** 단계 막대 오른쪽 '보고서 만들기'(`main.py` `report_link`, key `open-report`)는 그대로 뒀다. 지우면 보고서 화면으로 가는 길이 없어진다.
 
-1. **지도를 가로로 꽉 채운다.** 오른쪽 칸을 없애고 지도가 카드 폭 전체를 쓴다.
-2. **'선택한 건물' 상세를 대조표 위로 옮긴다.** 핀이나 대조표 행에서 건물을 고르면, 지금 오른쪽에 나오는 내용(항목표, 사유, 현장확인 체크리스트, 조건별 비교, [안내문 대상에 넣기])이 대조표 바로 위에 팝업 또는 펼침(드롭다운) 창으로 열린다.
-3. **핀을 누르면 핀 옆에는 주소만 표시한다.** 상세는 2번 창에서 본다. 네이버 지도는 `naver_map.py`의 JS(마커 click 리스너, 100행 근처)에서 InfoWindow나 라벨로 붙이면 된다. Leaflet 대체 지도(`map_view.render_leaflet`)도 같게 맞춘다.
-4. **좌표를 불러오면 조회한 읍·면·동이 지도 가운데 크게 보이도록 줌을 맞춘다.** 지금은 `map_zoom_to`가 있을 때만 그 동 경계로, 아니면 시·군·구 경계(`_bbox(sig)`)로 맞춘다. [지도에 건물 표시] 뒤에는 조회한 동들의 경계(또는 좌표가 있는 핀들) 범위로 `fitBounds`한다.
-5. **확인 필요:** 스크린샷에서 단계 막대 오른쪽 '보고서 만들기' 링크(`main.py`의 `report_link`, key `open-report`)에 X 표시가 있었다. 지울지 사용자에게 먼저 확인한다(지우면 보고서 화면으로 가는 길이 없어진다).
-
-건드릴 테스트: `tests/e2e/test_journey.py::test_j5_candidates_and_map`(지도 클릭 → "선택한 건물" 제목·"선택한 법정동"), `tests/test_candidates_view.py`·`tests/test_naver_map.py`·`tests/test_map_fallback.py` 등 지도·상세 관련 테스트. 대조표 행 선택은 `tab_region.result_list`의 data_editor '지도' 칸과 `map_picks`/`map_pick` 세션 키를 쓴다.
+테스트: `tests/test_candidates_view.py`, `tests/test_naver_map.py`, `tests/test_map_fallback.py`, E2E `test_phase3.py`(안내 문구), `test_journey.py::test_j5_candidates_and_map`.
 
 ## 7. 남은 작은 일
 
@@ -84,7 +82,6 @@ W3 '후보 건물' 카드의 지도 영역. 지금은 `map_view.render()`가 `st
 - 하드코딩 색 `#a51f25`, `#cddcf4`를 토큰으로. 셸 저장 시트의 `max-height` 움직임.
 
 최종 리뷰에서 미뤄 둔 것:
-- G2에서 「지역」 카드를 연 채 G1로 갔다가 "이 지역 지원 사업 찾기"로 돌아오면 결과 대신 열린 카드가 보인다(`general/support.py`, 자동 검색 때 `REGION_EDIT`·`PICK_EDIT`를 지우면 된다).
 - W3·W1의 [바꾸기]는 다시 조회·추출하지 않으면 접을 수 없다. W1에서 파랑 버튼이 둘 보일 수 있다.
 - W4에서 문자·이메일을 둘 다 고르면 내려받기 버튼이 둘 다 파랑.
 - 같은 저장 목록이 '저장한 내역'과 '저장된 이전 작업' 두 이름으로 불린다.

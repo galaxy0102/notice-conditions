@@ -59,3 +59,4 @@ def test_card_state_classes_match_the_css():
         assert sel in css and f"st-key-{ui.card_key('addr', state)}".startswith(sel[9:-2])
     assert ui.card_key("addr", "done") != ui.card_key("addr", "on")  # 상태가 바뀌면 새로 그려진다(열릴 때 한 번 올라옴)
     assert '[data-testid="stVerticalBlock"][class*="st-key-card-"]' in css  # 카드 모양은 컨테이너에만([바꾸기] 버튼 key가 card-…-edit)
+    assert "filter: blur(2px)" in css and "chev-up" in css and "chev-down" in css  # 지원 사업 찾기: 다른 단계는 흐리고 화살표는 위아래로 돈다

@@ -27,13 +27,17 @@ class MapEvent:
     auth_failed: bool = False  # 네이버 지도 인증 실패(웹 서비스 URL 미등록 등)
 
 
-def pin_svg(status: str, size: int = 30, label: str | None = None) -> str:
-    """물방울 핀 SVG(viewBox 0 0 30 40). size는 가로 픽셀, 세로는 4/3배."""
-    color, sym = COLORS.get(status, "#6b7280"), SYMBOLS.get(status, "?")
+DIM = "#9aa3ad"  # 선택되지 않은 핀
+
+
+def pin_svg(status: str, size: int = 30, label: str | None = None, *, dim: bool = False) -> str:
+    """물방울 핀 SVG(viewBox 0 0 30 40). size는 가로 픽셀, 세로는 4/3배. dim이면 회색으로 흐린다."""
+    color, sym = (DIM if dim else COLORS.get(status, "#6b7280")), SYMBOLS.get(status, "?")
     name = html.escape(label or status)
+    opacity = ' opacity="0.55"' if dim else ""
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size * 4 // 3}" viewBox="0 0 30 40" '
-        f'role="img" aria-label="{name}">'
+        f'role="img" aria-label="{name}"{opacity}>'
         f'<path d="M15 1C7.3 1 1 7.2 1 14.8 1 25.5 15 39 15 39s14-13.5 14-24.2C29 7.2 22.7 1 15 1z" '
         f'fill="{color}" stroke="#fff" stroke-width="2"/>'
         f'<text x="15" y="20" text-anchor="middle" font-size="14" font-weight="700" fill="#fff" '

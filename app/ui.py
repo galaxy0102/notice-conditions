@@ -18,11 +18,21 @@ def card_key(key: str, state: str) -> str:
     return f"card-{state}-{key}"
 
 
+_CHEVRON = ":material/keyboard_arrow_down:"  # 접힘. 열린 카드는 css가 180도 돌려 위를 가리킨다.
+
+
+def _chevron(row, key: str, label: str, on_click: Callable[[], None] | None) -> None:
+    row.button(label, key=key, type="tertiary", icon=_CHEVRON, on_click=on_click)
+
+
 def card(key: str, title: str, *, state: str = "on", summary: str | None = None,
-         on_edit: Callable[[], None] | None = None, edit_label: str = "바꾸기"):
+         on_edit: Callable[[], None] | None = None, edit_label: str = "바꾸기",
+         on_open: Callable[[], None] | None = None, open_label: str = "펼치기",
+         chevron: bool = False):
     """단계 카드 하나. state: 'on'(열림, 안에 그린다) | 'done'(제목·요약 한 줄 + [바꾸기], on_edit이 있을 때) | 'off'(아직 못 감, 제목만).
 
     접힌 카드에는 내용을 그리지 않는다(부르는 쪽이 state=='on'일 때만 안에 쓴다).
+    off 카드는 on_open이 있으면 [펼치기]로 연다. chevron이면 글자 대신 아래 화살표다(열린 카드는 위 화살표).
     key에 상태가 들어가 상태가 바뀔 때만 새로 그려지고, 열린 카드는 그때 한 번 올라온다(ui.css card-in).
     """
     box = st.container(border=True, key=card_key(key, state))
@@ -31,9 +41,22 @@ def card(key: str, title: str, *, state: str = "on", summary: str | None = None,
         row.markdown(f'<p class="card-sum"><b>{html.escape(title)}</b><span>{html.escape(summary or "")}</span></p>',
                      unsafe_allow_html=True)
         if on_edit:
-            row.button(edit_label, key=f"card-{key}-edit", type="tertiary", on_click=on_edit)
+            if chevron:
+                _chevron(row, f"card-{key}-edit", "펼치기", on_edit)
+            else:
+                row.button(edit_label, key=f"card-{key}-edit", type="tertiary", on_click=on_edit)
+    elif chevron:
+        row = box.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute",
+                            key=f"card-{key}-head")
+        row.subheader(title, anchor=False)
+        if state == "on":
+            _chevron(row, f"card-{key}-fold", "접기", None)  # 이미 열린 단계. 모양만 위를 가리킨다.
+        elif on_open:
+            _chevron(row, f"card-{key}-open", "펼치기", on_open)
     else:
         box.subheader(title, anchor=False)
+        if state == "off" and on_open:
+            box.button(open_label, key=f"card-{key}-open", type="tertiary", on_click=on_open)
     return box
 
 

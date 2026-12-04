@@ -2,7 +2,7 @@
 
 Level 1  시군구 경계 + 법정동 폴리곤(조회한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
 Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
-Level 3  핀·표에서 건물을 고르면 오른쪽 상세 패널
+Level 3  핀·표에서 건물을 고르면 대조표의 그 행 아래에 상세. 고른 핀만 색, 나머지는 회색. 핀 옆에는 주소만
 
 지도 엔진: 네이버 지도(app/naver_map.py, Client ID와 NCP 웹 서비스 URL 등록이 있을 때) → 아니면 Leaflet(이 파일).
 두 엔진은 같은 입력을 받아 MapEvent(누른 필지·동)를 돌려준다.
@@ -19,23 +19,23 @@ import streamlit as st
 from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
 
-from app import naver_map, wheel_picker
+from app import naver_map
 from app.map_style import PRIORITY, UNQUERIED, MapEvent, dong_fill, legend_html, pin_svg
 from app.state import Ctx
-from app.tab_region import STATUS_ORDER, detail_panel
+from app.tab_region import STATUS_ORDER
 from core.store import cache
 from core import boundaries, geocode, regions
-from core.evaluator import CANDIDATE, label_of, status_labels
+from core.evaluator import CANDIDATE, status_labels
 from core.export import result_table
 from core.pipeline import RegionResult, run_region
 
 
 
-def pin_icon(status: str, label: str, big: bool = False) -> folium.DivIcon:
-    """물방울 SVG 핀(30×40, 대조표에서 체크한 건물은 더 크게). 끝점이 좌표에 오도록 anchor를 아래 가운데에."""
-    w = naver_map.BIG if big else 30
+def pin_icon(status: str, label: str, big: bool = False, dim: bool = False) -> folium.DivIcon:
+    """물방울 SVG 핀(30×40, 체크한 건물은 더 크게, 선택 밖은 회색). 끝점이 좌표에 오도록 anchor를 아래 가운데에."""
+    w = 30 if dim else (naver_map.BIG if big else 30)
     h = w * 4 // 3
-    return folium.DivIcon(html=pin_svg(status, w, label), icon_size=(w, h), icon_anchor=(w // 2, h), class_name="nca-pin")
+    return folium.DivIcon(html=pin_svg(status, w, label, dim=dim), icon_size=(w, h), icon_anchor=(w // 2, h), class_name="nca-pin")
 CLUSTER_WARN = 2000
 
 
@@ -65,7 +65,7 @@ def _parcels(res: RegionResult, statuses: list[str]) -> pd.DataFrame:
 
 
 def render(ctx: Ctx, res: RegionResult | None) -> None:
-    """[지도에 건물 표시] → 왼쪽 지도, 오른쪽 '선택한 동'·'선택한 건물'. 표는 아래 후보 목록 하나(tab_region.result_list)."""
+    """[지도에 건물 표시] → 지도는 카드 가로 전체. 고른 동 조회는 지도 아래, 건물 상세는 대조표 행 아래."""
     _init()
     sgg = ctx.sigungu_cd
     show = [s for s in st.session_state.get("status-filter", STATUS_ORDER[:3]) if s in PRIORITY]  # 후보 표의 상태 필터를 같이 쓴다
@@ -83,7 +83,6 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     queried: set = st.session_state["queried"].get(sgg, set())
 
     ev = MapEvent(pick=None, dong=None)
-    left, right = st.columns([2, 1]) if sig else (st.container(), st.container())
     if sig:
         queried_emd = {boundaries.emd_code(sgg, b) for b in queried}
         counts = _emd_counts(res, sgg)
@@ -96,38 +95,50 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
             detail = f"{labels[CANDIDATE]} {c.get('CANDIDATE', 0)} · 확인필요 {c.get('NEEDS_CHECK', 0)}" if q else "미조회"
             emd_style[code] = {"fill": dong_fill(c.get("CANDIDATE", 0), mx, q), "queried": q,
                                "tip": f"{f['properties'].get('full_nm', code)} · {detail}"}
-        # 지도에서 동을 조회했으면 그 동 경계로, 아니면 시·군·구 경계로 맞춘다
-        target = next((f for f in emd["features"] if f["properties"]["emd_cd"] == st.session_state.get("map_zoom_to")), None)
-        items = naver_map.parcel_items(mapped, sgg, ctx.basis, st.session_state.get("map_picks")) if not mapped.empty else []
-        kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=st.session_state["map_focus"],
-                  bbox=_bbox({"features": [target]} if target else sig), basis=ctx.basis, map_id=sgg)
-        with left:
-            if naver_map.available():
-                names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
-                ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
-                if ev.auth_failed:
-                    st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
-            else:
-                if st.session_state.get("naver_auth_failed"):
-                    st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
-                ev = render_leaflet(**kw)
-            st.caption("경계는 브이월드(국토교통부) 자료이고, 좌표는 이 세션에만 둡니다.")
-    if ev.pick:
-        # 다시 그리지 않는다: 오른쪽 상세 칸은 아래에서 이 값을 읽어 이번 실행에 바로 그린다.
-        st.session_state["map_pick"] = ev.pick
+        picks = st.session_state.get("map_picks") or set()
+        hi = highlight_parcels(mapped, picks, st.session_state.get("map_pick"))
+        items = naver_map.parcel_items(mapped, sgg, ctx.basis, picks, hi or None) if not mapped.empty else []
+        box = view_bbox(emd=emd, queried_emd=queried_emd, mapped=mapped,
+                        zoom_to=st.session_state.get("map_zoom_to"), sigungu=sig)
+        zoom_to = st.session_state.get("map_focus")
+        if len(hi) >= 2:
+            box = selection_bbox(mapped, hi) or box  # 고른 핀이 모두 들어오게
+            zoom_to = None
+        elif len(hi) == 1:
+            zoom_to = next(iter(hi))
+        kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=zoom_to, bbox=box,
+                  basis=ctx.basis, map_id=sgg)
+        if naver_map.available():
+            names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
+            ev = naver_map.render(key=naver_map.key_id(), dongs=naver_map.dong_bubbles(items, names), **kw)
+            if ev.auth_failed:
+                st.rerun()  # 이 세션은 이제 Leaflet으로 그린다
+        else:
+            if st.session_state.get("naver_auth_failed"):
+                st.caption("네이버 지도 인증에 실패해 기본 지도로 표시합니다(NCP 웹 서비스 URL 등록 확인).")
+            ev = render_leaflet(**kw)
+        st.caption("경계는 브이월드(국토교통부) 자료이고, 좌표는 이 세션에만 둡니다.")
+    if ev.pick and ev.pick != st.session_state.get("map_pin_evt"):
+        # 지도는 이미 그려졌으므로, 회색 핀·확대를 반영하려면 한 번 더 그린다.
+        st.session_state["map_pin_evt"] = ev.pick
+        st.session_state["map_pick"] = st.session_state["map_focus"] = ev.pick
+        if not parcels.empty:
+            sub = parcels[parcels["parcel_key"].astype(str) == str(ev.pick)]
+            if not sub.empty and "mgmBldrgstPk" in sub.columns:
+                chosen = [pk for pk in sub["mgmBldrgstPk"].astype(str) if pk in (st.session_state.get("map_picks") or set())]
+                st.session_state["map_focus_pk"] = chosen[-1] if chosen else str(sub.iloc[0]["mgmBldrgstPk"])
+        st.rerun()
     if ev.dong:
         st.session_state["map_dong"] = ev.dong
     clicked_emd = st.session_state.get("map_dong")
     clicked_emd = clicked_emd if clicked_emd and clicked_emd.startswith(sgg) else None
 
-    with right:
-        if clicked_emd:
-            _dong_panel(ctx, clicked_emd, queried)
-        pick = st.session_state["map_pick"]
-        if pick is not None and not parcels.empty and (parcels["parcel_key"] == pick).any():
-            _building_panel(parcels[parcels["parcel_key"] == pick], pick)
-        elif not clicked_emd:
-            st.caption("핀을 누르면 건물 상세가, 읍·면·동 경계를 누르면 그 동 정보가 여기에 나옵니다. 아래 표에서 행을 골라도 됩니다.")
+    if clicked_emd:
+        _dong_panel(ctx, clicked_emd, queried)
+    elif not st.session_state.get("map_focus_pk"):
+        st.caption("핀을 누르면 주소가 핀 옆에 뜨고, 건물 상세는 대조표에서 그 행 아래에 펼쳐집니다. "
+                   "여러 건물을 고르면 그 핀이 모두 보이게 맞춰지고, 고르지 않은 핀은 회색이 됩니다. "
+                   "읍·면·동 경계를 누르면 그 동 정보가 지도 아래에 나옵니다.")
 
     if parcels.empty:
         if res is None or res.df.empty:
@@ -173,28 +184,6 @@ def _geocode_button(res: RegionResult, sgg: str, show: list[str]) -> None:
         st.rerun()
 
 
-def _building_panel(rows: pd.DataFrame, pick: str) -> None:
-    if len(rows) > 1:
-        i = wheel_picker.wheel_select(
-            st, f"이 필지의 건물 {len(rows)}동", range(len(rows)), key=f"map-bldg-{pick}",
-            format_func=lambda j: f"{rows.iloc[j]['dongNm'] or '동명 없음'} · {label_of(rows.iloc[j])}",
-        )
-    else:
-        i = 0
-    row = rows.iloc[i]
-    detail_panel(row, compact=True, key_prefix="map-")
-    pk = str(row["mgmBldrgstPk"])
-    pins: set = st.session_state["letter_pins"]
-    if pk in pins:
-        if st.button("안내문 대상에서 빼기"):
-            pins.discard(pk)
-            st.rerun()
-    elif row["status"] in ("CANDIDATE", "NEEDS_CHECK") and st.button("안내문 대상에 넣기"):
-        pins.add(pk)
-        st.rerun()
-    if pins:
-        st.caption(f"지도에서 고른 안내문 대상은 {len(pins)}건이며 '3 안내문' 단계에서 씁니다.")
-
 def tiles() -> tuple[str, str | None]:
     """배경지도: VWORLD_MAP_KEY(브이월드 2D 지도, 도메인 제한 키)가 있으면 브이월드, 없으면 OpenStreetMap."""
     key = (os.environ.get("VWORLD_MAP_KEY") or "").strip()
@@ -226,8 +215,11 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
             st.warning(f"표시할 필지가 {len(parcels):,}곳입니다. 클러스터로 묶어 표시합니다.")
         cluster = MarkerCluster(name="대상 건물", options={"disableClusteringAtZoom": 18}).add_to(m)
         for p in parcels:
-            folium.Marker([p["lat"], p["lng"]], icon=pin_icon(p["status"], p["label"], p.get("picked", False)), tooltip=p["label"],
-                          z_index_offset=1000 if p.get("picked") else 0).add_to(cluster)
+            addr = p["address"] if p.get("address") else p["label"]
+            dim = bool(p.get("dim"))
+            folium.Marker([p["lat"], p["lng"]], icon=pin_icon(p["status"], addr, p.get("picked", False) and not dim, dim),
+                          tooltip=addr, popup=folium.Popup(addr, max_width=320),
+                          z_index_offset=0 if dim else (1000 if p.get("picked") else 0)).add_to(cluster)
     # 범례는 오른쪽 아래(왼쪽 아래 축척과 겹치지 않게, 출처 표기 위로)
     m.get_root().html.add_child(folium.Element(
         '<div style="position:fixed;bottom:28px;right:10px;max-width:calc(100% - 150px);z-index:9999;background:#fff;padding:8px 12px;'
@@ -287,6 +279,56 @@ def _dong_panel(ctx: Ctx, emd_cd: str, queried: set) -> None:
         else:
             st.session_state["map_zoom_to"] = emd_cd  # 다시 그릴 때 이 동 경계로 줌
             st.rerun()
+
+
+def view_bbox(*, emd: dict, queried_emd: set[str], mapped: pd.DataFrame, zoom_to: str | None,
+              sigungu: dict) -> list[list[float]] | None:
+    """좌표가 있으면 조회한 동 경계(경계가 없으면 핀 범위). 좌표 전에는 zoom_to 동, 없으면 시·군·구."""
+    has_coords = mapped is not None and not mapped.empty and "lat" in mapped.columns and mapped["lat"].notna().any()
+    if has_coords:
+        feats = [f for f in (emd or {}).get("features", []) if (f.get("properties") or {}).get("emd_cd") in queried_emd]
+        box = _bbox({"features": feats}) if feats else None
+        return box or _pin_bbox(mapped)
+    if zoom_to:
+        target = next((f for f in (emd or {}).get("features", []) if (f.get("properties") or {}).get("emd_cd") == zoom_to), None)
+        if target is not None:
+            return _bbox({"features": [target]})
+    return _bbox(sigungu)
+
+
+def highlight_parcels(mapped: pd.DataFrame, picks: set | None, focus: str | None) -> set[str]:
+    """색을 유지할 필지. 체크한 건물의 필지와, 핀·행으로 연 필지."""
+    keys: set[str] = set()
+    if mapped is not None and not mapped.empty and picks and "parcel_key" in mapped.columns and "mgmBldrgstPk" in mapped.columns:
+        hit = mapped[mapped["mgmBldrgstPk"].astype(str).isin({str(p) for p in picks})]
+        keys.update(hit["parcel_key"].astype(str))
+    if focus:
+        keys.add(str(focus))
+    return keys
+
+
+def selection_bbox(mapped: pd.DataFrame, keys: set[str]) -> list[list[float]] | None:
+    """고른 핀이 둘 이상일 때 그 핀들이 모두 들어오는 범위. 하나면 None(그 핀으로 확대)."""
+    if mapped is None or mapped.empty or len(keys) < 2 or "parcel_key" not in mapped.columns:
+        return None
+    sub = mapped[mapped["parcel_key"].astype(str).isin({str(k) for k in keys})]
+    if "geo_status" in sub.columns:
+        sub = sub[sub["geo_status"] == "OK"]
+    if len(sub) < 2:
+        return None
+    return _pin_bbox(sub)
+
+
+def _pin_bbox(df: pd.DataFrame) -> list[list[float]] | None:
+    """핀들이 가운데 들어오게. 점이 하나여도 폭이 0이 되지 않게 여백을 둔다."""
+    ok = df.dropna(subset=["lat", "lng"])
+    if ok.empty:
+        return None
+    lat0, lat1 = float(ok["lat"].min()), float(ok["lat"].max())
+    lng0, lng1 = float(ok["lng"].min()), float(ok["lng"].max())
+    pad_lat = max(0.002, (lat1 - lat0) * 0.15)
+    pad_lng = max(0.002, (lng1 - lng0) * 0.15)
+    return [[lat0 - pad_lat, lng0 - pad_lng], [lat1 + pad_lat, lng1 + pad_lng]]
 
 
 def _zoom_for(bbox: list[list[float]]) -> int:

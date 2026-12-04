@@ -1,9 +1,10 @@
 """일반인용 경로 2 '내 지역 지원 사업 찾기': 카드 「지역」 → 「공고 고르기」(검색·글 고르기·조건 추출) → 「공고 조건」 → 「내 건물」 → 「예비 확인 결과」.
-끝난 카드(지역·공고 고르기)는 요약 한 줄로 접고 [바꾸기]로 다시 연다.
+한 번에 카드 하나만 연다. 단계가 진행되면 그 카드가 열리고 나머지는 접힌다. 지금 단계가 아닌 카드는 흐리다.
+접힌 카드의 화살표(아래)나 단계 막대로 다시 연다. 열린 카드의 화살표는 위를 가리키고, 단계를 바꾸면 그 카드가 화면 가운데로 온다.
 
 검색·추출은 실무용과 같은 core.notice_hunter(동명 지자체 교차 검증·광역 확장·전년도 참고용·지자체 공용 캐시)를 부른다.
 실무용 상태(draft·region 등)는 건드리지 않는다. 세션 키: general.hunts({시군구: HuntResult}), general.notice({sgg, notice, sources}),
-general.support_check(결과), general.autosearch(경로 1에서 넘어온 지역: 열자마자 검색). 정적 지자체 연락처는 아직 비워 둔다(사용자 결정 2026-12-03).
+general.support_check(결과), g2-open(펼친 단계 1~4). 경로 1에서 오면 검색하지 않고 지역 단계로 연다. 정적 지자체 연락처는 아직 비워 둔다(사용자 결정 2026-12-03).
 """
 
 from __future__ import annotations
@@ -23,8 +24,9 @@ from core.llm.base import LLMError
 from core.store import usage
 
 HUNTS, NOTICE, CHECK, AUTO = "general.hunts", "general.notice", "general.support_check", "general.autosearch"
-REGION_EDIT, PICK_EDIT = "g2-region-edit", "g2-pick-edit"  # 접힌 「지역」·「공고 고르기」 카드를 다시 연 상태
+OPEN = "g2-open"  # 펼쳐 둔 단계(1~4). 없으면 진행된 단계.
 STEPS = ("지역", "공고 고르기", "공고 조건", "내 건물")  # 카드 이름과 같게
+_LATER = "앞 단계를 마치면 이 단계가 열립니다."
 
 
 def _prefill(force: bool = False) -> None:
@@ -129,15 +131,41 @@ def _pick_and_extract(sgg: str, res: nh.HuntResult) -> None:
             st.warning("고른 글에서 신청 조건을 찾지 못했습니다. 다른 글을 고르거나 원문을 직접 확인하세요.")
             return
         _from_auto(sgg, a)
-        st.session_state.pop(PICK_EDIT, None)
+        st.session_state[OPEN] = 3  # 조건을 뽑았으면 「공고 조건」만 연다
         st.rerun()
 
 
-def _later(after: int) -> None:
-    """아직 닿지 않은 카드는 제목만(남은 단계를 보인다)."""
-    for i, title in enumerate(("지역", "공고 고르기", "공고 조건", "내 건물"), 1):
-        if i > after:
-            ui.card(f"g2s{i}", title, state="off")
+def _go(step: int) -> None:
+    st.session_state[OPEN] = step
+
+
+def _closed(key: str, title: str, step: int, summary: str | None) -> None:
+    """접힌 카드. 화살표(아래)를 누르면 연다. 요약이 있으면 한 줄로 보인다."""
+    if summary:
+        ui.card(key, title, state="done", summary=summary, chevron=True, on_edit=lambda s=step: _go(s))
+    else:
+        ui.card(key, title, state="off", chevron=True, on_open=lambda s=step: _go(s))
+
+
+def _center(ss, step: int) -> None:
+    """단계가 바뀐 뒤에만, 그 카드가 화면 가운데로 오게 스크롤한다. 같은 단계에서 칸을 고쳐도 움직이지 않는다."""
+    last = ss.get("g2-seen")
+    ss["g2-seen"] = step
+    if last is None or last == step:
+        return
+    key = ("g2region", "g2pick", "g2cond", "g2addr")[step - 1]
+    with st.container(key="g2-center"):
+        st.html(
+            f"""<script>
+            const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const go = () => {{
+              const el = document.querySelector('[class*="st-key-card-on-{key}"], [class*="st-key-card-done-{key}"], [class*="st-key-card-off-{key}"]');
+              if (el) el.scrollIntoView({{behavior: reduce ? 'auto' : 'smooth', block: 'center'}});
+            }};
+            requestAnimationFrame(go);
+            </script>""",
+            unsafe_allow_javascript=True,
+        )
 
 
 def render() -> None:
@@ -145,25 +173,30 @@ def render() -> None:
     st.subheader("내 지역 지원 사업 찾기")
     bar = st.container()  # 단계 막대는 지금 카드가 정해진 뒤에 채운다
     cur = _cards(ss)
+    _center(ss, cur)
     with bar:
-        motion.step_bar(cur, nav={1: lambda: ss.update({REGION_EDIT: True})} if cur > 1 else None,
+        motion.step_bar(cur, nav={i: (lambda i=i: _go(i)) for i in range(1, 5)},
                         steps=STEPS, of={i: i for i in range(1, 5)}, scope="g2")
 
 
 def _cards(ss) -> int:
-    """카드를 그리고 지금 단계(1~4)를 돌려준다."""
-    auto = ss.pop(AUTO, None)  # 경로 1 '이 지역 지원 사업 찾기': 그 지역 검색 결과로 바로 간다
-    _prefill(force=auto is not None)
+    """카드 네 장을 그리고, 펼친 단계(1~4)를 돌려준다. 한 장만 연다."""
+    ss.pop(AUTO, None)  # 예전 자동 검색 표시는 버린다. 경로 1은 지역 단계로만 온다.
+    _prefill()
     sgg = ss.get("g-sgg")
-    if auto and sgg == auto and sgg not in ss.get(HUNTS, {}):
-        _search(sgg, regions.name_of(sgg) or sgg)
     hunts = ss.get(HUNTS, {})
+    searched = bool(sgg and sgg in hunts)
+    chosen = ss.get(NOTICE) if searched and (ss.get(NOTICE) or {}).get("sgg") == sgg else None
+    check = ss.get(CHECK) if chosen else None
+    stage = 1 if not searched else 2 if chosen is None else 3 if check is None else 4
+    open_ = ss.get(OPEN) or stage
+    if open_ not in (1, 2, 3, 4):
+        open_ = stage
 
-    if sgg and sgg in hunts and not ss.get(REGION_EDIT):
-        ui.card("g2region", "지역", state="done", summary=regions.name_of(sgg) or sgg,
-                on_edit=lambda: ss.update({REGION_EDIT: True}))
+    if open_ != 1:
+        _closed("g2region", "지역", 1, (regions.name_of(sgg) or sgg) if searched else None)
     else:
-        with ui.card("g2region", "지역"):
+        with ui.card("g2region", "지역", chevron=True):
             sgg = _region()
             if sgg:
                 row = st.container(horizontal=True, vertical_alignment="center")
@@ -172,53 +205,72 @@ def _cards(ss) -> int:
                 if go:
                     if sgg not in hunts:
                         _search(sgg, regions.name_of(sgg) or sgg)
-                    ss.pop(REGION_EDIT, None)
-                    ss.pop(PICK_EDIT, None)
+                    ss[OPEN] = 2
                     st.rerun()
-        _later(1)
-        return 1
 
-    label = regions.name_of(sgg) or sgg
-    res = hunts[sgg]
-    chosen = ss.get(NOTICE) if (ss.get(NOTICE) or {}).get("sgg") == sgg else None
-    reviewed = res.stage == "reviewed" and bool(res.notices)
-    if chosen is not None and not reviewed and not ss.get(PICK_EDIT):
-        ui.card("g2pick", "공고 고르기", state="done", summary=f"고른 글 {max(len(chosen['sources']), 1)}건에서 조건을 뽑았습니다",
-                on_edit=lambda: ss.update({PICK_EDIT: True}))
+    res = hunts.get(sgg) if sgg else None
+    label = (regions.name_of(sgg) or sgg) if sgg else ""
+    if open_ != 2:
+        pick_sum = None
+        if chosen is not None:
+            pick_sum = f"고른 글 {max(len(chosen['sources']), 1)}건에서 조건을 뽑았습니다"
+        elif searched:
+            pick_sum = "검색했습니다"
+        _closed("g2pick", "공고 고르기", 2, pick_sum)
     else:
-        with ui.card("g2pick", "공고 고르기"):
-            diagnostics(res)
-            if reviewed:  # 검수된 공고가 이미 있다: 고르기만 하면 된다
-                ids = [n.notice_id for n in res.notices]
-                was = (chosen or {}).get("pick", "").removeprefix(f"{sgg}:")
-                n = st.radio("공고", res.notices, key=f"g-reviewed-{sgg}", index=ids.index(was) if was in ids else 0,
-                             format_func=lambda x: x.program_name or x.notice_id)
-                if (chosen or {}).get("pick") != f"{sgg}:{n.notice_id}":
-                    _set_notice(sgg, n, [], pick=f"{sgg}:{n.notice_id}")
-                    chosen = ss[NOTICE]
-            elif res.stage != "search" or not res.candidates:
-                _no_result(sgg, label, res.message)
-            else:
-                st.caption(f"{res.message} 검색 출처는 {', '.join(nh.SOURCES)}입니다.")
-                if res.followup_message:
-                    st.info(res.followup_message)
-                _pick_and_extract(sgg, res)
-                if st.button("다시 찾기", key="g-refresh", type="tertiary", icon=":material/refresh:"):
-                    _search(sgg, label, refresh=True)
-                    st.rerun()
-                if chosen is None:
-                    st.caption("글을 골라 '조건 확인'을 누르면 공고에서 신청 조건을 뽑습니다.")
-    if chosen is None:
-        _later(2)
-        return 2
+        with ui.card("g2pick", "공고 고르기", chevron=True):
+            _pick_body(sgg, label, res, chosen)
 
-    with ui.card("g2cond", "공고 조건"):
-        edited = conditions_panel.render(chosen["notice"], chosen["sources"], allow_direct_edit=True, key="g-cond")
-    if edited is not chosen["notice"]:
-        _set_notice(sgg, edited, chosen["sources"], chosen.get("pick"))
+    chosen = ss.get(NOTICE) if sgg and (ss.get(NOTICE) or {}).get("sgg") == sgg else None
+    if open_ != 3:
+        _closed("g2cond", "공고 조건", 3, (chosen["notice"].program_name or "공고 조건") if chosen else None)
+    else:
+        with ui.card("g2cond", "공고 조건", chevron=True):
+            if chosen is None:
+                st.caption(_LATER)
+            else:
+                edited = conditions_panel.render(chosen["notice"], chosen["sources"], allow_direct_edit=True, key="g-cond")
+                if edited is not chosen["notice"]:
+                    _set_notice(sgg, edited, chosen["sources"], chosen.get("pick"))
+                    st.rerun()
+
+    if open_ != 4:
+        _closed("g2addr", "내 건물", 4, check.address if check is not None else None)
+    elif chosen is None:
+        with ui.card("g2addr", "내 건물", chevron=True):
+            st.caption(_LATER)
+    else:
+        shown = my_building.address_card(CHECK, "g2addr", "내 건물", chosen["notice"], chevron=True)
+        if shown is not None:
+            result.render(shown, chosen["notice"], chosen["sources"], key="g-s", note=ss.get(f"{CHECK}-note"))
+    return open_
+
+
+def _pick_body(sgg: str | None, label: str, res: nh.HuntResult | None, chosen) -> None:
+    if res is None or not sgg:
+        st.caption(_LATER)
+        return
+    reviewed = res.stage == "reviewed" and bool(res.notices)
+    diagnostics(res)
+    if reviewed:  # 검수된 공고가 이미 있다: 고르기만 하면 된다
+        ids = [n.notice_id for n in res.notices]
+        was = (chosen or {}).get("pick", "").removeprefix(f"{sgg}:")
+        n = st.radio("공고", res.notices, key=f"g-reviewed-{sgg}", index=ids.index(was) if was in ids else 0,
+                     format_func=lambda x: x.program_name or x.notice_id)
+        if (chosen or {}).get("pick") != f"{sgg}:{n.notice_id}":
+            _set_notice(sgg, n, [], pick=f"{sgg}:{n.notice_id}")
+            st.session_state[OPEN] = 3
+            st.rerun()
+        return
+    if res.stage != "search" or not res.candidates:
+        _no_result(sgg, label, res.message)
+        return
+    st.caption(f"{res.message} 검색 출처는 {', '.join(nh.SOURCES)}입니다.")
+    if res.followup_message:
+        st.info(res.followup_message)
+    _pick_and_extract(sgg, res)
+    if st.button("다시 찾기", key="g-refresh", type="tertiary", icon=":material/refresh:"):
+        _search(sgg, label, refresh=True)
         st.rerun()
-    check = my_building.address_card(CHECK, "g2addr", "내 건물", chosen["notice"])
-    if check is None:
-        return 3
-    result.render(check, chosen["notice"], chosen["sources"], key="g-s", note=ss.get(f"{CHECK}-note"))
-    return 4
+    if chosen is None:
+        st.caption("글을 골라 '조건 확인'을 누르면 공고에서 신청 조건을 뽑습니다.")
