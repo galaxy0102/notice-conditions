@@ -76,8 +76,18 @@ def step_bar(view_name, nav: dict | None = None, *, steps: tuple[str, ...] = STE
             aside()
 
 
-def region_heading(region: str, dong: str) -> None:
-    """'충청북도 청주시 상당구 › 용암동'. 동이 바뀔 때만 새 컨테이너로 그려 동 이름이 다시 들어온다(처음 그릴 때는 움직이지 않음)."""
+def work_kicker(notice, section: str) -> str:
+    """제목 앞에 붙는 지금 일·단계. 공고가 없으면 조례상 소규모 노후건축물, 있으면 그 공고 이름."""
+    kind = "소규모 노후건축물" if notice is None else (getattr(notice, "program_name", "") or getattr(notice, "notice_id", "") or "사업 공고")
+    step = {"region": "후보 건물", "letters": "안내문", "report": "보고서"}.get(section, "")
+    return f"{kind} · {step}" if step else kind
+
+
+def region_heading(region: str, dong: str, *, kicker: str = "") -> None:
+    """'소규모 노후건축물 · 후보 건물' 다음에 '충청북도 청주시 상당구 › 용암동'.
+
+    동이 바뀔 때만 새 컨테이너로 그려 동 이름이 다시 들어온다(처음 그릴 때는 움직이지 않음).
+    """
     allv = st.session_state.setdefault(_KEY, {})
     last = allv.get("crumb")
     if last is None:
@@ -86,9 +96,15 @@ def region_heading(region: str, dong: str) -> None:
         last.update(label=(region, dong), n=last["n"] + 1)
     shown = html.escape(dong) if dong else "동을 고르세요"
     cls = "crumb-dong" if dong else "crumb-dong none"
+    lead = ""
+    if kicker:
+        kind, _, step = kicker.partition(" · ")
+        lead = f'<span class="crumb-kicker"><b>{html.escape(kind)}</b>' + (
+            f'<span> · {html.escape(step)}</span>' if step else ""
+        ) + "</span>"
     with st.container(key=f"crumb-{last['n']}"):
         st.markdown(
-            f'### {html.escape(region)} <span class="crumb-sep" aria-hidden="true">›</span> '
+            f'### {lead}{html.escape(region)} <span class="crumb-sep" aria-hidden="true">›</span> '
             f'<span class="{cls}">{shown}</span>',
             unsafe_allow_html=True,
         )

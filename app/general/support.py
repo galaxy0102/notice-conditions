@@ -64,7 +64,7 @@ def _from_auto(sgg: str, a: nh.AutoExtract | None) -> None:
         _set_notice(sgg, a.merged.notice, [(s.title, s.url) for s in a.merged.sources])
 
 
-def _search(sgg: str, label: str, refresh: bool = False) -> None:
+def _search(sgg: str, label: str, refresh: bool = False, *, spin: bool = True) -> None:
     today, ss = date.today(), st.session_state
     try:
         usage.guard("search_api")
@@ -73,12 +73,19 @@ def _search(sgg: str, label: str, refresh: bool = False) -> None:
         return
     mock = factory.status("extract").is_mock
     provider = None if mock else factory.get_provider("extract")  # 찾으면 올해 글을 바로 추출(샘플 모드는 검색만)
-    with st.spinner(f"{label} 지원 사업 공고 찾는 중"):
+
+    def _hunt() -> nh.HuntResult:
         try:
-            res = nh.hunt(sgg, label, today, ordinances.get_ordinance(sgg) is not None, auto_provider=provider,
-                          cache=nh.ExtractCache(sgg, today.year) if provider else {}, refresh=refresh)
+            return nh.hunt(sgg, label, today, ordinances.get_ordinance(sgg) is not None, auto_provider=provider,
+                           cache=nh.ExtractCache(sgg, today.year) if provider else {}, refresh=refresh)
         except nh.HunterError as e:
-            res = nh.HuntResult("none", message=str(e))
+            return nh.HuntResult("none", message=str(e))
+
+    if spin:
+        with st.spinner(f"{label} 지원 사업 공고 찾는 중"):  # '다시 찾기'는 버튼 자리에 스피너를 넣지 않는다
+            res = _hunt()
+    else:
+        res = _hunt()  # 지역 카드는 '지원 사업 찾기' 버튼 안에서 로딩을 보여 준다
     ss.setdefault(HUNTS, {})[sgg] = res
     if ss.get(NOTICE, {}).get("sgg") == sgg:
         ss.pop(NOTICE)
@@ -199,12 +206,21 @@ def _cards(ss) -> int:
         with ui.card("g2region", "지역", chevron=True):
             sgg = _region()
             if sgg:
-                row = st.container(horizontal=True, vertical_alignment="center")
-                go = row.button("지원 사업 찾기", key="g-search", type="primary", icon=":material/search:")
+                row = st.container(horizontal=True, vertical_alignment="center", key="g-search-row")
+                slot = row.empty()
+                go = slot.button("지원 사업 찾기", key="g-search", type="primary", icon=":material/search:")
                 llm_notice.note(row, factory.status("extract").is_mock)  # 찾으면 올해 글을 바로 AI로 읽는다
                 if go:
                     if sgg not in hunts:
-                        _search(sgg, regions.name_of(sgg) or sgg)
+                        label = regions.name_of(sgg) or sgg
+                        slot.html(
+                            '<button type="button" class="g-search-busy" disabled aria-busy="true">'
+                            '<span class="g-search-spin" aria-hidden="true"></span>'
+                            "<span>지원 사업 찾는 중…</span>"
+                            "</button>",
+                            width="content",
+                        )
+                        _search(sgg, label, spin=False)
                     ss[OPEN] = 2
                     st.rerun()
 
@@ -233,6 +249,13 @@ def _cards(ss) -> int:
                 if edited is not chosen["notice"]:
                     _set_notice(sgg, edited, chosen["sources"], chosen.get("pick"))
                     st.rerun()
+                with st.container(key="g2-next", horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+                    st.markdown('<p class="next-hint">다음 단계 <b>내 건물</b> · 주소의 대장과 이 공고 조건을 비교합니다</p>',
+                                unsafe_allow_html=True)
+                    if st.button("내 건물과 비교하기", type="primary", key="g-to-building",
+                                 icon=":material/arrow_forward:", icon_position="right"):
+                        _go(4)
+                        st.rerun()
 
     if open_ != 4:
         _closed("g2addr", "내 건물", 4, check.address if check is not None else None)

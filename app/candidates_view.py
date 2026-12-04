@@ -1,5 +1,5 @@
-"""2단계 '후보 건물': 카드 「조회 범위」(읍·면·동·공고·판정 설정, 조회 뒤에는 요약 한 줄로 접힘) → 카드 「후보 건물」
-(판정 근거·현황 → 지도(가로 전체) → 선택한 동/건물(지도 바로 아래) → 목록 저장 → 대조표·내려받기 → [안내문 만들기])."""
+"""2단계 '후보 건물': 탭 「조회 범위」(읍·면·동·공고·판정 설정, 동이 정해지면 접힘) → [건축물대장 조회]
+→ 카드 「후보 건물」(판정 근거·현황 → 지도 → 선택한 건물 탭 → 목록 저장 → 건물 목록·내려받기 → [안내문 만들기])."""
 
 from __future__ import annotations
 
@@ -16,17 +16,40 @@ def _summary(ctx: Ctx) -> str:
     return f"읍·면·동 {len(ctx.bjdong_cds)}곳 · {basis}"
 
 
+def _scope_open(ss) -> bool:
+    """조회 범위 탭. 동이 없으면 펼친다. 동이 있으면 접어 두고, 조회 뒤에도 접힌다."""
+    reg = region_picker.current()
+    has = bool(reg.ready and ss["queried"].get(reg.sigungu_cd))
+    if not reg.ready or not reg.bjdong_cds:
+        return True
+    if has and not ss.get(tab_region.EDIT):
+        return False
+    return bool(ss.get("w3-scope-open", False))
+
+
 def render() -> Ctx:
     ss = st.session_state
-    has = bool(ss["queried"].get(region_picker.current().sigungu_cd))
-    open_ = not has or ss.get(tab_region.EDIT, False)  # 조회 전이거나 [바꾸기]를 눌렀을 때만 펼친다
+    reg = region_picker.current()
+    has = bool(reg.ready and ss["queried"].get(reg.sigungu_cd))
+    open_ = _scope_open(ss)
+
+    def _fold() -> None:
+        ss["w3-scope-open"] = False
+        ss[tab_region.EDIT] = False
+
+    def _unfold() -> None:
+        ss["w3-scope-open"] = True
+        ss[tab_region.EDIT] = True
+
     if open_:
-        with st.container(border=True, key=ui.card_key("w3scope", "on")):  # 제목 없이: 선택칸 이름이 제목 구실
+        with ui.card("w3scope", "조회 범위", chevron=True, on_fold=_fold):
             ctx = sidebar.render(show=True)
-            tab_region.query_controls(ctx)
     else:
         ctx = sidebar.render(show=False)
-        ui.card("w3scope", "조회 범위", state="done", summary=_summary(ctx), on_edit=lambda: ss.update({tab_region.EDIT: True}))
+        ui.card("w3scope", "조회 범위", state="done", summary=_summary(ctx) if ctx else "지역을 고르세요",
+                chevron=True, on_edit=_unfold)
+    if ctx is not None and (open_ or not has):  # 조회 전에는 탭을 접어도 조회 버튼은 아래에 남긴다
+        tab_region.query_controls(ctx)
     with ui.card("w3result", "후보 건물"):
         tab_region.banners(ctx)
         res, view = tab_region.results_head(ctx)

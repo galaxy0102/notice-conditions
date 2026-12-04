@@ -1,5 +1,29 @@
-/* 진입·허브 셸. 색·글꼴·모서리·움직임 변수는 app/components/tokens.css(작업 화면과 공용)에 있다. */
+/* 진입·허브 셸. 작업 화면 공용 변수는 app/components/tokens.css에 있고, C1/C2/모달은 라이트 건축 도면 토큰을 적용한다. */
+:root, .ehs {
+  --surface-canvas: #F7F9FC;
+  --surface-card: #FFFFFF;
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --backdrop-blur-tint: rgba(247, 249, 252, 0.58);
+  --grid-line-minor: rgba(29, 78, 216, 0.16);
+  --grid-line-major: rgba(29, 78, 216, 0.34);
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --accent-primary: #1E293B;
+  --accent-blueprint: #1D4ED8;
+  --border-subtle: rgba(15, 23, 42, 0.09);
+}
 .ehs {
+  --bg: var(--surface-canvas);
+  --bg-pressed: #edf1f7;
+  --surface: var(--surface-card);
+  --ink: var(--text-primary);
+  --ink-2: var(--text-secondary);
+  --accent: var(--accent-primary);
+  --accent-hover: #0F172A;
+  --accent-soft: rgba(29, 78, 216, 0.08);
+  --line: var(--border-subtle);
+  --line-strong: rgba(15, 23, 42, 0.18);
+  --scrim: var(--backdrop-blur-tint);
   font-family: var(--font);
   color: var(--ink);
   font-size: 16px;
@@ -10,29 +34,91 @@
 .ehs *, .ehs *::before, .ehs *::after { box-sizing: border-box; }
 .ehs ::selection { background: #cddcf4; color: var(--ink); }
 .ehs button { font: inherit; color: inherit; }
-.ehs :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ehs :focus-visible { outline: 2px solid var(--accent-blueprint); outline-offset: 2px; }
 .ehs [hidden] { display: none !important; }
+
+/* ── [C1·C2] 라이트 건축 도면 3D 원근 격자 배경 (header 단계는 .stApp 최하단 #ehs-global-bp가 담당) ── */
+.ehs .bp-bg {
+  display: block;
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+.ehs[data-stage="header"] .bp-bg { display: none; }
+.ehs .bp-stage {
+  position: absolute; inset: 0;
+  perspective: 680px; perspective-origin: 50% 42%;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 30%, rgba(0, 0, 0, 0.35) 46%, #000 68%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, transparent 30%, rgba(0, 0, 0, 0.35) 46%, #000 68%, #000 94%, transparent 100%);
+}
+.ehs .bp-plane {
+  position: absolute; left: -160%; right: -160%; bottom: -40%; height: 340%;
+  transform-origin: 50% 100%;
+  transform: rotateX(70deg) translateZ(0) scale(1);
+  will-change: transform, opacity, filter;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 100%);
+}
+.ehs .bp-grid {
+  position: absolute; inset: -176px 0 -176px 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line-major) 2px, transparent 2px),
+    linear-gradient(to bottom, var(--grid-line-major) 2px, transparent 2px),
+    linear-gradient(to right, var(--grid-line-minor) 1.5px, transparent 1.5px),
+    linear-gradient(to bottom, var(--grid-line-minor) 1.5px, transparent 1.5px);
+  background-size: 176px 176px, 176px 176px, 44px 44px, 44px 44px;
+  background-position: center top;
+  will-change: transform;
+}
+.ehs .bp-fog {
+  position: absolute; inset: 0; pointer-events: none;
+  backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, rgba(0, 0, 0, 0.45) 58%, transparent 74%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 42%, rgba(0, 0, 0, 0.45) 58%, transparent 74%);
+  background: linear-gradient(
+    to bottom,
+    var(--surface-canvas) 0%,
+    var(--surface-canvas) 32%,
+    rgba(247, 249, 252, 0.72) 48%,
+    rgba(247, 249, 252, 0.2) 64%,
+    transparent 80%
+  );
+}
+.ehs.bp-leaving .bp-plane {
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ehs.bp-leaving-active .bp-plane {
+  transform: rotateX(70deg) translateZ(36px) scale(1.06);
+}
 
 /* ── 화면 단계: C1·C2는 뷰포트 전체, header는 본 작업 위 한 줄 ── */
 .ehs[data-stage="C1"], .ehs[data-stage="C2"] {
-  position: fixed; inset: 0; z-index: 1000; background: var(--bg);
-  display: flex; flex-direction: column; overflow: auto;
+  position: fixed; inset: 0; z-index: 1000; background: var(--surface-canvas);
+  display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden;
   height: 100dvh;
 }
 .ehs[data-stage="header"] { position: relative; }
 .ehs .c1, .ehs .c2, .ehs:not([data-stage="C2"]) .s1 { display: none; }
-.ehs[data-stage="C1"] .c1 { display: grid; }
+.ehs[data-stage="C1"] .c1 { display: flex; }
 .ehs[data-stage="C2"] .c2 { display: flex; }
 .ehs[data-stage="C1"] .bar { display: none; }
-.ehs .stage { flex: 1; display: grid; place-items: center; padding: 32px 16px 120px; }
+.ehs .stage { position: relative; z-index: 1; flex: 1; display: grid; place-items: center; padding: 32px 16px 120px; }
+.ehs[data-stage="C1"] .stage { padding: 0 16px; display: flex; flex-direction: column; align-items: center; }
 .ehs[data-stage="header"] .stage { display: none; }
 .ehs .stage > section { animation: ehs-in 320ms var(--ease) both; }
+.ehs.c2-entering .c2 { animation: ehs-c2-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both; }
+.ehs.c2-entering .s1 { animation: ehs-s1-in 280ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both; }
 @keyframes ehs-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ehs-c2-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ehs-s1-in { from { opacity: 0; transform: translateX(-50%) translateY(10px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 
 /* ── 헤더 바 ── */
 .ehs .bar {
+  position: relative; z-index: 2;
   height: 64px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 0 clamp(16px, 4vw, 48px); background: var(--surface); border-bottom: 1px solid var(--line);
+  padding: 0 clamp(16px, 4vw, 48px);
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--border-subtle);
 }
 .ehs[data-stage="header"] .bar { border: 1px solid var(--line); border-radius: var(--r); height: 56px; }
 .ehs .brand {
@@ -50,8 +136,22 @@
 .ehs .link:hover { color: var(--accent); }
 
 /* ── C1 ── */
-.ehs .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
-.ehs .hero { width: min(560px, 100%); padding: clamp(28px, 6vw, 48px); }
+.ehs .c1 { min-height: 180vh; width: 100%; flex-direction: column; align-items: center; }
+.ehs .c1-hero-wrap {
+  min-height: 100dvh; width: 100%; display: grid; grid-template-rows: 1fr auto; place-items: center;
+  padding: 32px 0 24px; gap: 16px;
+}
+.ehs .bp-scroll-hint {
+  font-size: 13px; font-weight: 500; color: var(--text-secondary); letter-spacing: 0.02em; opacity: 0.78;
+  user-select: none;
+}
+.ehs .c1-intro-slot { min-height: 80vh; width: 100%; }
+.ehs .card { background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); }
+.ehs .hero {
+  width: min(560px, 100%); padding: clamp(28px, 6vw, 48px);
+  background: var(--surface-card);
+  box-shadow: 0 12px 32px -18px rgba(15, 23, 42, 0.14);
+}
 .ehs h1 { margin: 0; font-size: clamp(26px, 3.2vw, 32px); line-height: 1.3; letter-spacing: -0.025em; font-weight: 700; text-wrap: balance; }
 .ehs .lead { margin: 14px 0 32px; color: var(--ink-2); font-size: 17px; text-wrap: pretty; }
 .ehs .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -65,12 +165,12 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
 }
 .ehs .btn:active { transform: translateY(1px); }
-.ehs .primary { background: var(--accent); color: var(--accent-ink); }
+.ehs .primary { background: var(--accent-primary); color: var(--accent-ink); }
 .ehs .primary:hover { background: var(--accent-hover); }
-.ehs .secondary { background: var(--surface); color: var(--accent); border-color: var(--accent); }
+.ehs .secondary { background: var(--surface-card); color: var(--accent-blueprint); border-color: var(--accent-blueprint); }
 .ehs .secondary:hover { background: var(--accent-soft); }
-.ehs .quiet { background: var(--bg); color: var(--ink); border-color: var(--line); }
-.ehs .quiet:hover { border-color: var(--line-strong); background: #eceef1; }
+.ehs .quiet { background: var(--surface-canvas); color: var(--text-primary); border-color: var(--border-subtle); }
+.ehs .quiet:hover { border-color: var(--line-strong); background: var(--bg-pressed); }
 .ehs .btn[disabled] { cursor: progress; opacity: 0.72; }
 .ehs .btn.loading::after {
   content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
@@ -84,11 +184,12 @@
 .ehs .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; width: 100%; }
 .ehs .choice {
   display: flex; flex-direction: column; gap: 10px; text-align: left; cursor: pointer; min-height: 200px;
-  padding: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  padding: 32px; background: var(--surface-card);
+  border: 1px solid var(--line); border-radius: var(--r-lg);
   transition: border-color 160ms, background-color 160ms;
 }
-.ehs .choice:hover { border-color: var(--accent); background: var(--accent-soft); }
-.ehs .choice-go { margin-top: auto; align-self: flex-end; color: var(--accent); width: 24px; height: 24px; }
+.ehs .choice:hover { border-color: var(--accent-blueprint); background: var(--accent-soft); }
+.ehs .choice-go { margin-top: auto; align-self: flex-end; color: var(--accent-blueprint); width: 24px; height: 24px; }
 .ehs .choice-t { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
 .ehs .choice-d { color: var(--ink-2); font-size: 16px; max-width: 32ch; }
 
@@ -165,7 +266,8 @@
 .ehs .modal {
   position: fixed; left: 50%; top: 50%; z-index: 7; width: min(480px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
   translate: -50% -50%; display: flex; flex-direction: column;
-  background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-float); transform-origin: top left;
+  background: var(--surface-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle); border-radius: var(--r-lg); box-shadow: var(--shadow-float); transform-origin: top left;
 }
 .ehs .modal.wide { width: min(560px, calc(100% - 32px)); }
 .ehs .modal .m-body { transition: opacity 180ms ease-out; min-height: 0; display: flex; flex-direction: column; }
@@ -238,4 +340,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ehs { --morph: 0ms; --collapse: 0ms; }
   .ehs *, .ehs .stage > section { animation: none !important; transition: none !important; }
+  .ehs.bp-leaving-active .bp-plane { transform: rotateX(70deg) translateZ(0) scale(1); }
+  .ehs.c2-entering .c2, .ehs.c2-entering .s1 { animation: none !important; }
 }

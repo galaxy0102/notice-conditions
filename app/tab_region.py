@@ -1,4 +1,4 @@
-"""2단계 '후보 건물': 조회 범위 카드의 조회 버튼(query_controls), 후보 건물 카드의 현황(results_head)·필터·대조표·내보내기(result_list).
+"""2단계 '후보 건물': 조회 범위 카드의 조회 버튼(query_controls), 후보 건물 카드의 현황(results_head)·필터·건물 목록·내보내기(result_list).
 지도는 map_view, 카드 묶음은 candidates_view."""
 
 from __future__ import annotations
@@ -73,8 +73,7 @@ def _no_fetch(*_a, **_k):  # 보기 전용 재판정에서는 조회하지 않�
 
 
 def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") -> None:
-    """건물 상세. compact=True면 좁은 칸용으로 세로 배치."""
-    st.subheader("선택한 건물")
+    """건물 상세. 제목 '선택한 건물'은 부르는 쪽 탭이 단다. compact=True면 좁은 칸용으로 세로 배치."""
     if compact:
         c1, c2 = st.container(), st.container()
     else:
@@ -134,8 +133,7 @@ def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     queried: set = st.session_state["queried"].get(ctx.sigungu_cd, set())
     if not queried:
         return None, []
-    show_all = st.session_state.get("show_all", True)
-    view = sorted(queried) if show_all else [b for b in ctx.bjdong_cds if b in queried]
+    view = sorted(queried)  # 이 시·군·구에서 조회한 동을 모두 보여 준다
     if not view:
         return None, []
     return _run(ctx, view, fetch=False), view
@@ -178,9 +176,20 @@ def query_controls(ctx: Ctx) -> None:
     if saved:
         st.caption(f"저장된 대장 {len(saved)}개 동은 API를 부르지 않고 씁니다(가장 오래된 조회 {saved[0][:10]}). "
                    "최신 대장이 필요하면 '새로 조회'를 누르세요.")
-    row = st.container(horizontal=True)
-    run = row.button("건축물대장 조회", type="primary", disabled=not ready)
-    refresh = row.button("새로 조회", key="region-refresh", disabled=not saved, help="저장된 대장을 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.")
+    with st.container(key="scope-run"):
+        st.markdown(
+            '<p class="next-hint">다음으로 <b>건축물대장 조회</b>를 누르면 고른 동의 건물을 조건과 대조합니다.</p>',
+            unsafe_allow_html=True,
+        )
+        run_col, refresh_col = st.columns([3, 1], vertical_alignment="center")
+        run = run_col.button(
+            "건축물대장 조회", type="primary", disabled=not ready, width="stretch",
+            icon=":material/arrow_forward:", icon_position="right",
+        )
+        refresh = refresh_col.button(
+            "새로 조회", key="region-refresh", disabled=not saved, width="stretch",
+            help="저장된 대장을 새로 받아 덮어씁니다. 실패하면 저장된 대장을 그대로 둡니다.",
+        )
     if not (run or refresh):
         return
     if refresh:  # 고른 동을 새로 받는다: 세션의 대장·판정 결과를 비운다
@@ -221,7 +230,6 @@ def results_head(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     queried: set = st.session_state["queried"].get(ctx.sigungu_cd, set())
     if not queried:
         return None, []
-    st.checkbox(f"이 시·군·구에서 조회한 동 모두 보기 ({len(queried)}개 동)", value=True, key="show_all")
     res, view = current_view(ctx)
     if res is None or res.df.empty:
         st.info("판정할 건물이 없습니다.")
@@ -245,7 +253,7 @@ def _building_ids(df: pd.DataFrame) -> list[str]:
 
 
 def _with_map_checks(table: pd.DataFrame, picks: set) -> pd.DataFrame:
-    """대조표 맨 앞에 행 수와 같은 길이의 '지도에 표시' 열을 붙인다(인덱스를 다시 매겨 행 수가 어긋나지 않게)."""
+    """건물 목록 맨 앞에 행 수와 같은 길이의 '지도에 표시' 열을 붙인다(인덱스를 다시 매겨 행 수가 어긋나지 않게)."""
     out = table.reset_index(drop=True)
     pks = out["대장PK"].fillna("").astype(str).tolist() if "대장PK" in out.columns else [""] * len(out)
     return pd.concat([pd.DataFrame({"지도에 표시": [p in picks for p in pks]}), out], axis=1)
@@ -303,20 +311,99 @@ def _editor(part: pd.DataFrame, key: str):
     )
 
 
+def status_options(basis: str) -> list[str]:
+    """상태 필터 선택지. 공고 없이 조례·법정 기준이면 '조례만 충족'은 후보(소규모 노후 건축물)와 겹쳐 빼 둔다."""
+    if basis == "ordinance":
+        return [s for s in STATUS_ORDER if s != "ORDINANCE_ONLY"]
+    return list(STATUS_ORDER)
+
+
+def _bound(key: str) -> float | None:
+    v = st.session_state.get(key)
+    if v is None or v == "":
+        return None
+    return float(v)
+
+
+def apply_list_filters(df: pd.DataFrame, basis: str) -> pd.DataFrame:
+    """건물 목록과 지도 핀이 같이 쓰는 필터.
+
+    지번(본번)·경과연수·사용승인일은 비우면 거르지 않고, 범위를 주면 이상·이하(경계 포함)로 남긴다.
+    범위가 있는데 대장 값이 없는 행은 빠진다.
+    """
+    if df is None or df.empty:
+        return df
+    options = status_options(basis)
+    default = [s for s in STATUS_ORDER[:3] if s in options]
+    picked = [s for s in st.session_state.get("status-filter", default) if s in options] or default
+    out = df[df["status"].isin(picked)]
+    lo, hi = _bound("flt-bun-lo"), _bound("flt-bun-hi")
+    if lo is not None or hi is not None:
+        bun = pd.to_numeric(out["bun"], errors="coerce") if "bun" in out.columns else pd.Series(float("nan"), index=out.index)
+        hit = bun.notna()
+        if lo is not None:
+            hit &= bun >= lo
+        if hi is not None:
+            hit &= bun <= hi
+        out = out[hit]
+    start, end = st.session_state.get("flt-apr-from"), st.session_state.get("flt-apr-to")
+    if start or end:
+        raw = out["useAprDay"] if "useAprDay" in out.columns else pd.Series("", index=out.index)
+        days = pd.to_datetime(raw.fillna("").astype(str).str.replace(r"\.0$", "", regex=True), format="%Y%m%d", errors="coerce")
+        hit = days.notna()
+        if start:
+            hit &= days >= pd.Timestamp(start)
+        if end:
+            hit &= days <= pd.Timestamp(end)
+        out = out[hit]
+    alo, ahi = _bound("flt-age-lo"), _bound("flt-age-hi")
+    if alo is not None or ahi is not None:
+        age = pd.to_numeric(out["age_years"], errors="coerce") if "age_years" in out.columns else pd.Series(float("nan"), index=out.index)
+        hit = age.notna()
+        if alo is not None:
+            hit &= age >= alo
+        if ahi is not None:
+            hit &= age <= ahi
+        out = out[hit]
+    return out.reset_index(drop=True)
+
+
+def _list_filter_widgets(ctx: Ctx) -> None:
+    """상태·지번(본번)·사용승인일·경과연수. 값은 세션에 남고 지도 핀도 같은 값을 읽는다."""
+    options = status_options(ctx.basis)
+    default = [s for s in STATUS_ORDER[:3] if s in options]
+    if "status-filter" in st.session_state:
+        kept = [s for s in st.session_state["status-filter"] if s in options]
+        st.session_state["status-filter"] = kept or default
+    st.multiselect("상태 필터", options, default=default, format_func=status_labels(ctx.basis).get, key="status-filter")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        a, b = st.columns(2)
+        a.number_input("지번(본번) 부터", min_value=0, max_value=9999, value=None, step=1, placeholder="제한 없음", key="flt-bun-lo")
+        b.number_input("지번(본번) 까지", min_value=0, max_value=9999, value=None, step=1, placeholder="제한 없음", key="flt-bun-hi")
+    with c2:
+        a, b = st.columns(2)
+        a.date_input("사용승인일 부터", value=None, format="YYYY.MM.DD", key="flt-apr-from")
+        b.date_input("사용승인일 까지", value=None, format="YYYY.MM.DD", key="flt-apr-to")
+    with c3:
+        a, b = st.columns(2)
+        a.number_input("경과연수 최소", min_value=0, max_value=200, value=None, step=1, placeholder="제한 없음", key="flt-age-lo")
+        b.number_input("경과연수 최대", min_value=0, max_value=200, value=None, step=1, placeholder="제한 없음", key="flt-age-hi")
+
+
 def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
-    """상태 필터(지도 핀에도 같이 적용)와 후보 표 하나, 경고, 내보내기."""
-    picked = st.multiselect("상태 필터", STATUS_ORDER, default=STATUS_ORDER[:3], format_func=status_labels(ctx.basis).get,
-                            key="status-filter")
-    df = res.df[res.df["status"].isin(picked)].reset_index(drop=True)
+    """필터(지도 핀에도 같이 적용)와 건물 목록, 경고, 내보내기."""
+    _list_filter_widgets(ctx)
+    df = apply_list_filters(res.df, ctx.basis)
     pks = _building_ids(df)
     picks: set = st.session_state.setdefault("map_picks", set())  # 지도에서 크게 보일 건물(대장PK)
     b1, b2, cap = st.columns([1, 1, 4], vertical_alignment="center")
     b1.button("전체 선택", key="map-select-all", on_click=_bulk_picks, args=(pks, True), disabled=not pks)
     b2.button("전체 해제", key="map-clear-all", on_click=_bulk_picks, args=(pks, False), disabled=not picks)
     cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 고른 핀은 색이 남고 나머지는 회색이 됩니다. "
-                "여러 건물이면 그 핀이 모두 보이게 지도가 맞춰지고, 상세는 지도 바로 아래에 나옵니다.")
+                "여러 건물이면 그 핀이 모두 보이게 지도가 맞춰지고, 상세는 지도 아래 '선택한 건물' 탭에서 화살표로 옮겨 봅니다.")
     _save_building_list(ctx, pks)
-    st.markdown("**대조표**")
+    st.markdown("**건물 목록**")
     table = _with_map_checks(result_table(df), picks)
     sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:8]  # 행이 바뀌면(필터·재조회) 체크 위젯을 새로
     rev = st.session_state.get("map_picks_rev", 0)
@@ -351,28 +438,32 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
         unmapped_uses=res.unmapped_uses,
         failed_dongs=st.session_state["failed"].get(ctx.sigungu_cd, {}),
     )
-    c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="center")
-    include_ne = c3.checkbox("엑셀에 '비해당' 시트도 넣기", value=True)
     df_all = res.df
     # 파일은 버튼을 누를 때만 만든다(매번 다시 그릴 때 Excel을 만들지 않도록). 디스크에는 쓰지 않는다.
-    c1.download_button(
-        "Excel 내려받기",
-        lambda: to_excel_bytes(df_all, summary, include_not_eligible=include_ne),
-        file_name=export_filename(ctx.sigungu_name, names, ctx.eval_date),
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        on_click="ignore",
-    )
-    c2.download_button(
-        "CSV 내려받기",
-        lambda: to_csv_bytes(df_all),
-        file_name=export_filename(ctx.sigungu_name, names, ctx.eval_date, "csv"),
-        mime="text/csv",
-        on_click="ignore",
-    )
+    with st.popover("내려받기", icon=":material/download:"):
+        st.toggle("엑셀에 '비해당' 시트도 넣기", value=True, key="excel-include-ne")
+        st.download_button(
+            ".xlsx 내려받기",
+            lambda: to_excel_bytes(
+                df_all, summary, include_not_eligible=bool(st.session_state.get("excel-include-ne", True))
+            ),
+            file_name=export_filename(ctx.sigungu_name, names, ctx.eval_date),
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            on_click="ignore",
+            key="dl-xlsx",
+        )
+        st.download_button(
+            "CSV 내려받기",
+            lambda: to_csv_bytes(df_all),
+            file_name=export_filename(ctx.sigungu_name, names, ctx.eval_date, "csv"),
+            mime="text/csv",
+            on_click="ignore",
+            key="dl-csv",
+        )
 
 
 def _save_building_list(ctx: Ctx, pks: list[str]) -> None:
-    """대조표에 있는 건물을 계정에 목록으로 저장(처음 화면 '저장한 내역'에서 다시 불러온다)."""
+    """건물 목록에 있는 건물을 계정에 목록으로 저장(처음 화면 '저장한 내역'에서 다시 불러온다)."""
     if not account.is_member() or not pks:
         return
     with st.popover("이 건물 목록 저장", icon=":material/bookmark_add:"):

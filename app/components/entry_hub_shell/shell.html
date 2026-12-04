@@ -1,4 +1,13 @@
 <div class="ehs" data-stage="C1">
+  <div class="bp-bg" aria-hidden="true">
+    <div class="bp-stage">
+      <div class="bp-plane">
+        <div class="bp-grid"></div>
+      </div>
+    </div>
+    <div class="bp-fog"></div>
+  </div>
+
   <header class="bar">
     <button type="button" class="brand" data-act="home"><span class="brand-full">소규모 노후건축물 지원 사업 대상 검색</span><span class="brand-short">노후건축물 지원 대상 검색</span></button>
     <div class="who"><span class="who-name"></span><button type="button" class="link who-act"></button></div>
@@ -6,15 +15,19 @@
 
   <main class="stage">
     <section class="c1" aria-labelledby="ehs-c1-title">
-      <div class="card hero">
-        <h1 id="ehs-c1-title">소규모 노후건축물 지원 사업 대상 검색</h1>
-        <p class="lead">공고·조례 조건을 건축물대장과 대조해 지원 대상 건물을 찾습니다. 최종 선정은 지자체 심사로 정해집니다.</p>
-        <div class="pair">
-          <button type="button" class="btn primary" data-open="login">로그인</button>
-          <button type="button" class="btn secondary" data-open="signup">계정 등록</button>
+      <div class="c1-hero-wrap">
+        <div class="card hero">
+          <h1 id="ehs-c1-title">소규모 노후건축물 지원 사업 대상 검색</h1>
+          <p class="lead">공고·조례 조건을 건축물대장과 대조해 지원 대상 건물을 찾습니다. 최종 선정은 지자체 심사로 정해집니다.</p>
+          <div class="pair">
+            <button type="button" class="btn primary" data-open="login">로그인</button>
+            <button type="button" class="btn secondary" data-open="signup">계정 등록</button>
+          </div>
+          <button type="button" class="btn quiet wide" data-open="guest">게스트로 진행</button>
         </div>
-        <button type="button" class="btn quiet wide" data-open="guest">게스트로 진행</button>
+        <span class="bp-scroll-hint" aria-hidden="true">아래로 스크롤하여 도면 탐색</span>
       </div>
+      <div class="c1-intro-slot" aria-hidden="true"></div>
     </section>
 
     <section class="c2" aria-labelledby="ehs-c2-title">

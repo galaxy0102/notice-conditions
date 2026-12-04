@@ -13,6 +13,8 @@ def test_evidence_fields_highlighted(fakes):
     at.run()
     assert not at.exception
     labels = [x.label for x in at.number_input] + [x.label for x in at.text_input]
-    assert any(lab.endswith("· 원문 근거 있음") and "경과연수" in lab for lab in labels)
-    assert not any(lab.endswith("· 원문 근거 있음") and "연면적" in lab for lab in labels)
-    assert any(lab.endswith("· 원문 근거 있음") and lab.startswith("용도") for lab in labels)
+    assert not any("원문 근거" in lab for lab in labels)
+    md = " ".join(m.value for m in at.markdown)
+    assert "원문 근거 있음" not in md
+    assert md.count('class="ev-sum"') == 2  # 경과연수·용도만. 아이콘에 올리면 인용이 나온다
+    assert "사용승인 후 30년 이상" in md and "주택" in md

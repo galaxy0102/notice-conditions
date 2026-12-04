@@ -82,20 +82,16 @@ def work() -> None:
         ss["screen"] = "region"
     section = ss["screen"]
 
-    def report_link() -> None:  # 단계 밖 보기: 단계 막대 오른쪽 끝의 조용한 링크
-        st.button("보고서 만들기", icon=":material/summarize:", key="open-report", type="tertiary",
-                  on_click=lambda: ss.update(report_from=section, screen="report"))
-
     motion.step_bar(section, steps=motion.STEPS_UPLOAD if ss.get(home.MODE_KEY) == "upload" else motion.STEPS, nav={
         1: lambda: ss.update(stage="home"),
         2: lambda: ss.update(screen="region"),
         3: lambda: ss.update(screen="letters"),
-    }, aside=report_link if section != "report" else None)
+    })
     with motion.view(section, scope="section"):  # 화면 사이를 옮기면 진행 방향으로 들어온다
         # 조건 칸은 '후보 건물'의 조회 범위 카드에만 그린다. 다른 화면은 거기서 고른 값을 그대로 쓴다
         ctx = candidates_view.render() if section == "region" else sidebar.render(show=False)
         with heading:  # 읍·면·동을 고른 뒤의 값으로 위 제목을 채운다
-            motion.region_heading(ctx.region_label, ctx.dong_label)
+            motion.region_heading(ctx.region_label, ctx.dong_label, kicker=motion.work_kicker(ctx.notice, section))
         if section == "letters":
             tab_letters.render(ctx, tab_region.current_view(ctx)[0])
         elif section == "report":

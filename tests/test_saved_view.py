@@ -3,7 +3,7 @@
 from core import building_api
 from core.conditions import BusinessType, NoticeConditions
 from core.store import accounts, saved, terms
-from tests.test_app_smoke import fake_items, fakes, member, open_home, run_query  # noqa: F401
+from tests.test_app_smoke import fake_items, fakes, member, open_home, open_letter, run_query  # noqa: F401
 
 ALL = {k: t.version for k, t in terms.TERMS.items()}
 
@@ -99,5 +99,6 @@ def test_load_building_list_restores_selection(fakes, member):
     assert at.session_state["stage"] == "work" and at.session_state["region"]["dongs"] == ["10100"]
     run_query(at)
     at.button(key="step-3").click().run()
+    open_letter(at, 1)
     assert any("선택 **1**건" in m.value for m in at.markdown) and any("청운동 1건" in c.value for c in at.caption)
 

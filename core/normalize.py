@@ -138,6 +138,13 @@ def normalize_df(df: pd.DataFrame) -> NormalizeResult:
 
 HOUSING_BROAD = "주택"  # 공고가 '주택'이라고만 한 경우. 공동주택 포함 여부 불명
 _EXCLUDE_RE = re.compile(r"제외|이외|외의")  # '공동주택 제외'를 '공동주택만'으로 읽지 않게
+_PRIORITY_RE = re.compile(r"우선\s*(지원|선정|대상|고려|배정|추진)")  # '~ 우선 지원'은 필수 용도·구조 제한이 아니라 우선순위 기준
+_SPECIFIC_HOUSING_RE = re.compile(r"(단독|공동|다가구|다중|연립|다세대)주택")
+
+
+def is_priority_phrase(text: str) -> bool:
+    """'~ 우선 지원/선정'처럼 필수 자격 제한이 아니라 우선순위 기준인 문구인지."""
+    return bool(_PRIORITY_RE.search(str(text or "")))
 
 
 def use_tokens(text: str) -> tuple[list[str], list[str]]:
@@ -165,16 +172,18 @@ def use_tokens(text: str) -> tuple[list[str], list[str]]:
         tokens.append("단독주택")
         if re.search(r"다가구주택(은|을)?제외", rest):
             tokens.append("!다가구주택")
-    elif "공동주택" in rest:
+    if "공동주택" in rest:
         tokens.append("공동주택")
-    elif re.fullmatch(r"(일반)?주택", rest) or rest in ("주거용건축물", "주거용"):
-        tokens.append(HOUSING_BROAD)
     for sub in USE_SUBTYPES:
         if sub in rest and sub not in tokens and f"!{sub}" not in tokens:
             tokens.append(sub)
+    rem = _SPECIFIC_HOUSING_RE.sub("", rest)
+    if not re.search(r"비(주택|주거)", rem) and ("주택" in rem or "주거용" in rem):
+        tokens.append(HOUSING_BROAD)
     for std in standard_uses():
         if std in rest and std not in tokens and std not in ("단독주택", "공동주택"):
             tokens.append(std)
+    tokens = list(dict.fromkeys(tokens))
     return (tokens, []) if tokens else ([], [text])
 
 

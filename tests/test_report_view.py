@@ -6,6 +6,9 @@ from tests.test_doc_parse import docx_bytes
 
 
 def open_report(at):
+    """보고서 버튼은 안내문 단계 맨 아래에만 있다."""
+    if not any(b.key == "open-report" for b in at.button):
+        at.button(key="step-3").click().run()
     at.button(key="open-report").click().run()
     assert not at.exception
     return at

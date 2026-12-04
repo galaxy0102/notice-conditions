@@ -25,10 +25,15 @@ def _chevron(row, key: str, label: str, on_click: Callable[[], None] | None) -> 
     row.button(label, key=key, type="tertiary", icon=_CHEVRON, on_click=on_click)
 
 
+def _title_hit(row, key: str, title: str, on_click: Callable[[], None] | None) -> None:
+    """제목 글자까지 접기·펼치기 버튼이 되게 덮는다. 보이는 제목과 화살표 키는 그대로 둔다."""
+    row.button(title, key=f"card-{key}-hit", type="tertiary", on_click=on_click)
+
+
 def card(key: str, title: str, *, state: str = "on", summary: str | None = None,
          on_edit: Callable[[], None] | None = None, edit_label: str = "바꾸기",
          on_open: Callable[[], None] | None = None, open_label: str = "펼치기",
-         chevron: bool = False):
+         on_fold: Callable[[], None] | None = None, chevron: bool = False):
     """단계 카드 하나. state: 'on'(열림, 안에 그린다) | 'done'(제목·요약 한 줄 + [바꾸기], on_edit이 있을 때) | 'off'(아직 못 감, 제목만).
 
     접힌 카드에는 내용을 그리지 않는다(부르는 쪽이 state=='on'일 때만 안에 쓴다).
@@ -37,11 +42,13 @@ def card(key: str, title: str, *, state: str = "on", summary: str | None = None,
     """
     box = st.container(border=True, key=card_key(key, state))
     if state == "done":
-        row = box.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute")
+        row = box.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute",
+                            key=f"card-{key}-head" if chevron else None)
         row.markdown(f'<p class="card-sum"><b>{html.escape(title)}</b><span>{html.escape(summary or "")}</span></p>',
                      unsafe_allow_html=True)
         if on_edit:
             if chevron:
+                _title_hit(row, key, title, on_edit)
                 _chevron(row, f"card-{key}-edit", "펼치기", on_edit)
             else:
                 row.button(edit_label, key=f"card-{key}-edit", type="tertiary", on_click=on_edit)
@@ -50,8 +57,10 @@ def card(key: str, title: str, *, state: str = "on", summary: str | None = None,
                             key=f"card-{key}-head")
         row.subheader(title, anchor=False)
         if state == "on":
-            _chevron(row, f"card-{key}-fold", "접기", None)  # 이미 열린 단계. 모양만 위를 가리킨다.
+            _title_hit(row, key, title, on_fold)
+            _chevron(row, f"card-{key}-fold", "접기", on_fold)  # on_fold가 없으면 모양만 위를 가리킨다.
         elif on_open:
+            _title_hit(row, key, title, on_open)
             _chevron(row, f"card-{key}-open", "펼치기", on_open)
     else:
         box.subheader(title, anchor=False)

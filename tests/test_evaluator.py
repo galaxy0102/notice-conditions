@@ -309,3 +309,20 @@ def test_performance_359_rows_under_1s():
     t = time.perf_counter()
     run(rows, n, o)
     assert time.perf_counter() - t < 1.0
+
+
+def test_priority_use_filter_moves_to_checklist_and_sentence_housing_passes():
+    # '우선 지원' 문구가 저장된 공고의 use_filter에 들어있어도 USE_CONDITION_UNPARSED로 확인필요가 되지 않는다
+    n_prio = notice(use_filter=["건축물 용도에 주택을 포함한 건축물 우선 지원"])
+    r_house = one(bldg(mainPurpsCdNm="단독주택", etcPurps="주택"), n_prio)
+    assert r_house.status == CANDIDATE
+    assert any("우선 지원" in item for item in r_house.field_checklist)
+    # 필수 제한이 아니므로 비주거 건물도 용도만으로 불충족(FAIL)되지 않는다
+    r_shop = one(bldg(mainPurpsCdNm="제1종근린생활시설", etcPurps="소매점"), n_prio)
+    assert r_shop.status == CANDIDATE
+
+    # '우선 지원'이 없는 문장형 주택 조건도 단독주택은 PASS로 해석한다
+    n_req = notice(use_filter=["건축물 용도에 주택을 포함한 건축물"])
+    r_req = one(bldg(mainPurpsCdNm="단독주택", etcPurps="주택"), n_req)
+    assert r_req.status == CANDIDATE
+    assert any(c["조건"] == "용도" and c["결과"] == "PASS" for c in r_req.notice_detail)

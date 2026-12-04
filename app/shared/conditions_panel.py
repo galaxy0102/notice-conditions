@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import html
 from datetime import date
 
 import streamlit as st
@@ -19,7 +20,13 @@ def contact(n: NoticeConditions, sources: list[tuple[str, str]] = ()) -> None:
     c = n.contact
     lines = [(k, v) for k, v in (("접수기간", n.application_period), ("접수처", c.reception), ("문의처", c.inquiry),
                                  ("신청방법", c.apply_method), ("제출서류", ", ".join(c.documents))) if v]
-    st.markdown("**신청 안내** (공고 원문 기준)  \n" + ("  \n".join(f"{k}: {v}" for k, v in lines) or "공고에서 연락처·신청방법을 찾지 못했습니다."))
+    st.markdown("**신청 안내**")
+    st.caption("공고 원문에서 뽑은 내용입니다." if lines else "공고에서 연락처·신청방법을 찾지 못했습니다.")
+    for k, v in lines:
+        st.markdown(
+            f'<div class="contact-row"><span>{html.escape(k)}</span><p>{html.escape(v)}</p></div>',
+            unsafe_allow_html=True,
+        )
     links = list(sources) or [(u, u) for u in (n.source_urls or ([n.source_url] if n.source_url else []))]
     if links:
         st.markdown("공고 원문: " + " · ".join(f"[{t[:40]}]({u.replace('(', '%28').replace(')', '%29')})" for t, u in links))

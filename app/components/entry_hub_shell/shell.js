@@ -2,10 +2,59 @@
 // 비밀번호는 읽자마자 입력칸을 비우고 변수에도 남기지 않는다. 사용자·저장 값은 textContent로만 넣는다.
 
 const GLOBAL_ID = 'ehs-global';
+const GLOBAL_BP_ID = 'ehs-global-bp';
 const GLOBAL_CSS = `
+[data-testid="stApp"] { isolation: isolate; }
+[data-testid="stAppViewContainer"] { position: relative; z-index: 1; background: transparent !important; }
+[data-testid="stMain"], [data-testid="stHeader"] { background: transparent !important; }
 html.ehs-full [data-testid="stHeader"], html.ehs-full [data-testid="stToolbar"],
 html.ehs-full [data-testid="stDecoration"], html.ehs-full [data-testid="stStatusWidget"] { display: none !important; }
 html.ehs-full, html.ehs-full body { overflow: hidden !important; }
+html.ehs-full #ehs-global-bp { display: none !important; }
+#ehs-global-bp {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+#ehs-global-bp .ehs-bp-stage {
+  position: absolute; inset: 0;
+  perspective: 680px; perspective-origin: 50% 42%;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, transparent 30%, rgba(0, 0, 0, 0.35) 46%, #000 68%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, transparent 30%, rgba(0, 0, 0, 0.35) 46%, #000 68%, #000 94%, transparent 100%);
+}
+#ehs-global-bp .ehs-bp-plane {
+  position: absolute; left: -160%; right: -160%; bottom: -40%; height: 340%;
+  transform-origin: 50% 100%;
+  transform: rotateX(70deg) translateZ(0) scale(1);
+  will-change: transform;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 100%);
+}
+#ehs-global-bp .ehs-bp-grid {
+  position: absolute; inset: -176px 0 -176px 0;
+  background-image:
+    linear-gradient(to right, rgba(29, 78, 216, 0.34) 2px, transparent 2px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.34) 2px, transparent 2px),
+    linear-gradient(to right, rgba(29, 78, 216, 0.16) 1.5px, transparent 1.5px),
+    linear-gradient(to bottom, rgba(29, 78, 216, 0.16) 1.5px, transparent 1.5px);
+  background-size: 176px 176px, 176px 176px, 44px 44px, 44px 44px;
+  background-position: center top;
+  will-change: transform;
+}
+#ehs-global-bp .ehs-bp-fog {
+  position: absolute; inset: 0; pointer-events: none;
+  backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 42%, rgba(0, 0, 0, 0.45) 58%, transparent 74%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 42%, rgba(0, 0, 0, 0.45) 58%, transparent 74%);
+  background: linear-gradient(
+    to bottom,
+    var(--bg, #F7F9FC) 0%,
+    var(--bg, #F7F9FC) 32%,
+    rgba(244, 245, 247, 0.72) 48%,
+    rgba(244, 245, 247, 0.2) 64%,
+    transparent 80%
+  );
+}
 `;
 const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ms = (root, name) => reduce() ? 0 : parseFloat(getComputedStyle(root).getPropertyValue(name)) || 0;
@@ -19,12 +68,29 @@ function el(tag, cls, text) {
   return e;
 }
 
+function ensureGlobalBlueprint() {
+  const host = document.querySelector('[data-testid="stApp"], .stApp') || document.body;
+  if (!host) return null;
+  let bg = document.getElementById(GLOBAL_BP_ID);
+  if (!bg) {
+    bg = document.createElement('div');
+    bg.id = GLOBAL_BP_ID;
+    bg.setAttribute('aria-hidden', 'true');
+    bg.innerHTML = '<div class="ehs-bp-stage"><div class="ehs-bp-plane"><div class="ehs-bp-grid"></div></div></div><div class="ehs-bp-fog"></div>';
+  }
+  if (bg.parentElement !== host) host.prepend(bg);
+  return bg;
+}
+
 function globalStyle(full) {
-  if (!document.getElementById(GLOBAL_ID)) {
-    const s = document.createElement('style');
-    s.id = GLOBAL_ID; s.textContent = GLOBAL_CSS;
+  let s = document.getElementById(GLOBAL_ID);
+  if (!s) {
+    s = document.createElement('style');
+    s.id = GLOBAL_ID;
     document.head.appendChild(s);
   }
+  if (s.textContent !== GLOBAL_CSS) s.textContent = GLOBAL_CSS;
+  ensureGlobalBlueprint();
   document.documentElement.classList.toggle('ehs-full', full);
 }
 
@@ -272,10 +338,138 @@ function renderSheet(root, d) {
   $(s, '.s1-empty').hidden = rows.length > 0;
 }
 
+// ── 전 단계 도면 3D 격자 스크롤 · C1→C2 전환 ────────────────
+function applyGridOffset(root, y) {
+  const modY = ((y % 176) + 176) % 176;
+  const tf = `translate3d(0, ${modY.toFixed(2)}px, 0)`;
+  const grid = $(root, '.bp-grid');
+  if (grid) grid.style.transform = tf;
+  const globalGrid = document.querySelector(`#${GLOBAL_BP_ID} .ehs-bp-grid`);
+  if (globalGrid) globalGrid.style.transform = tf;
+}
+
+function tickBlueprint(root) {
+  const bp = root._bp;
+  if (!bp || reduce()) {
+    if (bp) bp.raf = 0;
+    return;
+  }
+  bp.currentY += (bp.targetY - bp.currentY) * 0.12;
+  if (Math.abs(bp.targetY - bp.currentY) <= 0.1) {
+    bp.currentY = bp.targetY;
+    applyGridOffset(root, bp.currentY);
+    bp.raf = 0;
+    return;
+  }
+  applyGridOffset(root, bp.currentY);
+  bp.raf = requestAnimationFrame(() => tickBlueprint(root));
+}
+
+function driveBlueprint(root, nextTarget) {
+  if (!root || !root._bp || reduce()) return;
+  const bp = root._bp;
+  bp.targetY = nextTarget;
+  if (!bp.raf) bp.raf = requestAnimationFrame(() => tickBlueprint(root));
+}
+
+function hasInnerScroll(el) {
+  let cur = el instanceof Element ? el : null;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    if (cur.matches('[data-testid="stMain"], [data-testid="stAppViewContainer"]')) return false;
+    const style = getComputedStyle(cur);
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight + 2) {
+      return true;
+    }
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+function bindGlobalBlueprintScroll() {
+  if (window.__ehsBpScrollBound) return;
+  window.__ehsBpScrollBound = true;
+  const onDocScroll = (e) => {
+    const root = window.__ehsBpRoot;
+    if (!root || root._stage !== 'header' || reduce()) return;
+    const t = e.target;
+    const isPage =
+      t === document ||
+      t === document.documentElement ||
+      t === document.body ||
+      (t instanceof Element && t.matches('[data-testid="stMain"], [data-testid="stAppViewContainer"]'));
+    if (!isPage) return;
+    const top = t === document ? (document.scrollingElement ? document.scrollingElement.scrollTop : window.scrollY || 0) : t.scrollTop;
+    driveBlueprint(root, top * 0.85);
+  };
+  document.addEventListener('scroll', onDocScroll, { passive: true, capture: true });
+  window.addEventListener('scroll', () => {
+    const root = window.__ehsBpRoot;
+    if (!root || root._stage !== 'header' || reduce()) return;
+    driveBlueprint(root, (window.scrollY || 0) * 0.85);
+  }, { passive: true });
+  window.addEventListener('wheel', (e) => {
+    const root = window.__ehsBpRoot;
+    if (!root || root._stage !== 'header' || reduce() || !e.deltaY) return;
+    const main = document.querySelector('[data-testid="stMain"]');
+    const mainScrollable = main && main.scrollHeight > main.clientHeight + 2;
+    const docEl = document.scrollingElement;
+    const docScrollable = docEl && docEl.scrollHeight > window.innerHeight + 2;
+    if (mainScrollable || docScrollable || hasInnerScroll(e.target)) return;
+    driveBlueprint(root, root._bp.targetY + e.deltaY * 0.65);
+  }, { passive: true });
+}
+
+function initBlueprint(root) {
+  root._bp = { targetY: 0, currentY: 0, raf: 0, leaveTimer: 0 };
+  window.__ehsBpRoot = root;
+  ensureGlobalBlueprint();
+  applyGridOffset(root, 0);
+  bindGlobalBlueprintScroll();
+  root.addEventListener('scroll', () => {
+    if (root._stage === 'header' || reduce()) return;
+    driveBlueprint(root, root.scrollTop * 0.85);
+  }, { passive: true });
+  root.addEventListener('wheel', (e) => {
+    if (root._stage !== 'C2' || root._modal || root._sheet || reduce() || !e.deltaY) return;
+    if (root.scrollHeight > root.clientHeight + 2) return;
+    driveBlueprint(root, root._bp.targetY + e.deltaY * 0.65);
+  }, { passive: true });
+}
+
+function startBlueprintLeave(root) {
+  const bp = root._bp;
+  if (!bp) return;
+  clearTimeout(bp.leaveTimer);
+  if (bp.raf) { cancelAnimationFrame(bp.raf); bp.raf = 0; }
+  root.classList.remove('bp-leaving-active');
+  root.classList.add('bp-leaving', 'c2-entering');
+  const plane = $(root, '.bp-plane');
+  if (plane) void plane.offsetWidth;
+  requestAnimationFrame(() => {
+    if (root.classList.contains('bp-leaving')) root.classList.add('bp-leaving-active');
+  });
+  bp.leaveTimer = setTimeout(() => {
+    root.classList.remove('bp-leaving', 'bp-leaving-active', 'c2-entering');
+  }, reduce() ? 140 : 540);
+}
+
+function resetBlueprint(root) {
+  const bp = root._bp;
+  if (!bp) return;
+  clearTimeout(bp.leaveTimer);
+  if (bp.raf) { cancelAnimationFrame(bp.raf); bp.raf = 0; }
+  root.classList.remove('bp-leaving', 'bp-leaving-active', 'c2-entering');
+  root.scrollTop = 0;
+  bp.targetY = 0;
+  bp.currentY = 0;
+  applyGridOffset(root, 0);
+}
+
 // ── 한 번만: 고정 요소 이벤트 ───────────────────────────────
 function mountOnce(root) {
   if (root._mounted) return;
   root._mounted = true;
+  initBlueprint(root);
   root.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openModal(root, b.dataset.open, b)));
   root.querySelectorAll('.choice[data-to]').forEach((b) => b.addEventListener('click', () => send(root, { type: 'route', to: b.dataset.to }, b)));  // 실무용: 모달 없이 공고 업로드로
   $(root, '.x').addEventListener('click', () => closeModal(root));
@@ -317,6 +511,17 @@ const KO_TEXT = [
 ];
 
 function koreanize() {
+  document.querySelectorAll('[data-testid="stMultiSelectDropdown"]').forEach((drop) => {
+    const walker = document.createTreeWalker(drop, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.nodeValue === 'Select all') n.nodeValue = '모두 선택';
+      else {
+        const m = /^Select (\d+) matches$/.exec(n.nodeValue);
+        if (m) n.nodeValue = `찾은 ${m[1]}곳 모두 선택`;
+      }
+    }
+  });
   for (const [sel, text] of KO_TEXT) {
     document.querySelectorAll(sel).forEach((e) => {
       const node = [...e.childNodes].find((c) => c.nodeType === Node.TEXT_NODE);  // React가 쥔 글자 노드는 그대로 두고 값만
@@ -347,6 +552,7 @@ export default function (component) {
   root._set = setTriggerValue;
   root._data = data;
   mountOnce(root);
+  window.__ehsBpRoot = root;
 
   const fresh = data.seq !== root._seq;  // Python이 이벤트를 하나 처리했다
   root._seq = data.seq;
@@ -356,6 +562,7 @@ export default function (component) {
   root._stage = data.stage;
   root.dataset.stage = data.stage;
   globalStyle(data.stage !== 'header');
+  if (root._bp) applyGridOffset(root, root._bp.currentY);
 
   const u = data.user;
   $(root, '.who-name').textContent = u ? (u.guest ? '게스트' : `${u.name}님`) : '';
@@ -367,6 +574,8 @@ export default function (component) {
     closeSheet(root, true);
     if (root._modal) collapseModal(root);
     else { $(root, '.scrim').classList.remove('on'); $(root, '.scrim').hidden = true; }
+    if (prev === 'C1' && data.stage === 'C2') startBlueprintLeave(root);
+    else if (data.stage === 'C1') resetBlueprint(root);
   }
   if (data.stage === 'C2') renderSheet(root, data);
 

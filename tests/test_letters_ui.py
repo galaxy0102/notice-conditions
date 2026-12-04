@@ -35,5 +35,24 @@ def test_exclude_is_toggle(fakes):  # noqa: F811
     assert before != after and not at.exception
 
 
+def test_floor_and_age_filters_are_whole_numbers(fakes):  # noqa: F811
+    at = open_letters(fakes)
+    at.pills(key="lf-fields").set_value(["경과연수", "지상층수", "연면적(㎡)"]).run()
+    for key in ("lf-lo-경과연수", "lf-hi-경과연수", "lf-lo-지상층수", "lf-hi-지상층수"):
+        assert at.number_input(key=key).step == 1
+    assert at.number_input(key="lf-lo-연면적(㎡)").step == 0.01
+    at.number_input(key="lf-hi-경과연수").set_value(30).run()
+    assert at.number_input(key="lf-hi-경과연수").value == 30 and not at.exception
+
+
+def test_closed_letter_cards_can_open(fakes):  # noqa: F811
+    at = open_letters(fakes)
+    at.pills(key="lf-fields").set_value(["연면적(㎡)"]).run()
+    at.number_input(key="lf-hi-연면적(㎡)").set_value(1.0).run()
+    assert any(b.key == "card-letters1-open" for b in at.button)
+    at.button(key="card-letters1-open").click().run()
+    assert any("앞 단계를 마치면" in c.value for c in at.caption) and not at.exception
+
+
 def test_close_on_pick_is_rendered_on_letters(fakes):  # noqa: F811
     assert "blur" in close_on_pick.JS and "role=\"option\"" in close_on_pick.JS

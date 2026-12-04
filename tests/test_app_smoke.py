@@ -160,6 +160,57 @@ def test_home_opens_the_card_picked_in_w0(fakes, wheels):
     assert at.session_state["shared.mode"] == "work" and any(h.value == "사업 공고 직접 업로드" for h in at.subheader)
 
 
+def test_upload_without_a_notice_can_search_by_ordinance(fakes, wheels):
+    """공고가 없으면 작은 버튼으로 조례 검색 카드가 열리고, 그 카드를 접으면 공고 올리기로 돌아간다."""
+    at = open_home("upload")
+    assert at.get("file_uploader")
+    assert at.button(key="home-ordinance-only").label == "공고 없이 지자체 조례상 소규모 노후건축물 찾기"
+    assert not any(h.value == "소규모 노후건축물 검색" for h in at.subheader)
+    at.button(key="home-ordinance-only").click().run()
+    assert not at.exception and not at.get("file_uploader")
+    assert any(h.value == "조례상 소규모 노후건축물 찾기" for h in at.subheader)
+    assert not any(h.value == "사업 공고 직접 업로드" for h in at.subheader)
+    assert any(h.value == "소규모 노후건축물 검색" for h in at.subheader)
+    assert not any(h.value == "조회 범위" for h in at.subheader)
+    assert any("공고 올리기" in m.value and "card-sum" in m.value for m in at.markdown)
+    assert list(wheels.shown) == ["home-sido-wheel"]
+    at.button(key="card-w2scope-fold").click().run()
+    assert at.get("file_uploader") and not any(h.value == "소규모 노후건축물 검색" for h in at.subheader)
+    assert any(h.value == "사업 공고 직접 업로드" for h in at.subheader)
+    at.button(key="home-ordinance-only").click().run()
+    wheels.pick(at, "sido", "서울특별시")
+    wheels.pick(at, "gu", "종로구")
+    assert at.session_state["region"]["sgg"] == "11110"
+    assert any("점검 대상" in m.value for m in at.markdown)
+    from core import regions
+
+    dong = regions.list_bjdong("11110")[0][0]
+    at.multiselect(key="home-dongs-11110").set_value([dong]).run()
+    at.button(key="home-start").click().run()
+    assert not at.exception and at.session_state["stage"] == "work"
+    assert at.session_state["notice-11110-False"] == "__none__"
+
+
+def test_member_loads_a_saved_notice_on_the_upload_card(fakes, member):
+    """로그인한 계정에 저장된 공고가 있으면 파일을 다시 올리지 않고 검수 화면으로 불러온다."""
+    from core.conditions import NoticeConditions
+    from core.store import saved
+
+    sid = saved.save_notice(member["account_id"], NoticeConditions(
+        notice_id="saved-one", local_gov="서울특별시 종로구", sigungu_codes=["11110"],
+        program_name="저장한 점검 공고", min_years=30))
+    at = new_app()
+    at.session_state["account"] = member
+    at.session_state["home_mode"] = "upload"
+    at.run()
+    assert at.selectbox(key="home-saved-notice") and at.button(key="home-load-saved").disabled
+    at.selectbox(key="home-saved-notice").set_value(sid).run()
+    at.button(key="home-load-saved").click().run()
+    assert not at.exception and at.session_state["draft"]["saved_id"] == sid
+    assert at.session_state["draft"]["notice"].program_name == "저장한 점검 공고"
+    assert any(h.value == "조건 확인·검수" for h in at.subheader)
+
+
 def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
     at = open_home()
     wheels.pick(at, "sido", "경기도")
@@ -179,6 +230,7 @@ def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
     assert at.session_state["region"]["dongs"] == two
     at.button(key="home-start").click().run()
     assert not at.exception and at.session_state["stage"] == "work"
+    at.button(key="card-w3scope-edit").click().run()  # 동이 있으면 조회 범위는 접혀 있다
     assert at.session_state["region"]["sgg"] == "41111" and len(at.multiselect(key="work-dongs-41111").value) == 2
     assert at.session_state["notice-41111-False"] == "__none__"  # 작업 화면은 공고 없이 조례 기준으로 연다
 
@@ -222,14 +274,16 @@ def test_query_judge_and_rerun_without_refetch(fakes):
     assert (metric(at, "소규모 노후 건축물"), metric(at, "확인필요"), metric(at, "비해당")) == ("2", "1", "1")  # 조례 기준이라 '1차 후보' 대신
     at.run()  # 다시 그려도 재조회하지 않음
     assert fakes == ["10100"] and not at.exception
-    assert any(d.label == "Excel 내려받기" for d in at.download_button)
+    assert any(d.label == ".xlsx 내려받기" for d in at.download_button)
 
 
 def test_letters_and_map_sections_use_session_result(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()  # ③ 안내문은 위 단계 표시줄에서
     assert not at.exception and not at.segmented_control
+    open_letter(at, 2)
     assert any("1건 미리보기" in c.value for c in at.caption)
+    open_letter(at, 3)
     assert any("문자용 CSV" in d.label for d in at.download_button)
     assert all(d.disabled for d in csvs(at))  # 확인 체크 전에는 내려받기 잠김
     at.button(key="step-2").click().run()
@@ -239,11 +293,15 @@ def test_letters_and_map_sections_use_session_result(fakes):
 
 
 def test_scope_card_folds_after_query(fakes):
-    """조회 범위 카드: 조회 전에는 열려 '건축물대장 조회'가 파랑, 조회 뒤에는 요약 한 줄로 접히고 '안내문 만들기'만 파랑."""
+    """동이 정해지면 조회 범위는 접히고, 그 아래 '건축물대장 조회'가 파랑. 조회 뒤에는 버튼이 사라지고 '안내문 만들기'만 파랑."""
     at = open_work()
+    assert any("card-sum" in m.value and "읍·면·동" in m.value and "조례 기준" in m.value for m in at.markdown)
+    assert not any(m.key == "work-dongs-11110" for m in at.multiselect)
+    assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"
+    assert "arrow_forward" in next(b for b in at.button if b.label == "건축물대장 조회").proto.icon
+    at.button(key="card-w3scope-edit").click().run()
     assert at.multiselect(key="work-dongs-11110").label == "읍·면·동(여러 개)"
     assert not any(c.key == "work-all-11110" for c in at.checkbox)
-    assert next(b for b in at.button if b.label == "건축물대장 조회").proto.type == "primary"
     run_query(at)
     assert not any(b.label == "건축물대장 조회" for b in at.button)
     assert any("card-sum" in m.value and "읍·면·동" in m.value and "조례 기준" in m.value for m in at.markdown)
@@ -259,9 +317,13 @@ def test_scope_card_folds_after_query(fakes):
 
 
 def test_candidates_screen_does_not_draw_the_report_screen(fakes):
-    """후보 건물 화면 밑에 보고서 카드·'작업 화면으로'가 같이 그려지지 않는다. 보고서는 단계 밖에서 열 때만."""
+    """보고서는 안내문 단계 맨 아래에서만 연다. 후보 건물 화면에는 버튼이 없다."""
     at = run_query(open_work())
+    assert not any(b.key == "open-report" for b in at.button)
     assert not any(b.key == "report-back" for b in at.button) and not any(h.value == "보고서 만들기" for h in at.subheader)
+    at.button(key="step-3").click().run()
+    keys = [b.key for b in at.button]
+    assert keys.index("open-report") > keys.index("step-3-cur")  # 단계 막대보다 아래, 안내문 내용 뒤
     at.button(key="open-report").click().run()
     assert at.button(key="report-back") and any(h.value == "보고서 만들기" for h in at.subheader)
 
@@ -283,6 +345,8 @@ def test_failed_query_notice_goes_away_with_the_data(fakes, monkeypatch):
     assert not any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
     at = run_query(open_work())
     assert any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
+    if not any(b.label == "조회 결과 모두 지우기" for b in at.button):  # 조회 범위는 접혀 있다
+        at.button(key="card-w3scope-edit").click().run()
     next(b for b in at.button if b.label == "조회 결과 모두 지우기").click().run()
     assert not any("조회하지 못한 동이 있습니다" in e.value for e in at.error)
 
@@ -291,23 +355,40 @@ def csvs(at):
     return [d for d in at.download_button if "용 CSV" in d.label]
 
 
+def open_letter(at, n: int):
+    """안내문 카드 n(0 보낼 건물, 1 보낼 방법, 2 문구, 3 내려받기)을 연다. 이미 열려 있으면 그대로."""
+    for key in (f"card-letters{n}-edit", f"card-letters{n}-open"):
+        if any(b.key == key for b in at.button):
+            at.button(key=key).click().run()
+            return at
+    return at
+
+
 def test_letters_send_method_and_confirm(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()
+    open_letter(at, 1)
     next(b for b in at.button if b.label == "모두 이메일").click().run()
+    open_letter(at, 3)
     assert [d.label for d in csvs(at)] == ["이메일용 CSV (2건)"]
     next(c for c in at.checkbox if c.label.startswith("대상과 문구")).check().run()
     assert not csvs(at)[0].disabled
+    open_letter(at, 0)
     at.pills(key="lf-statuses").set_value(["CANDIDATE", "NEEDS_CHECK"]).run()
     # 앞에서 고른 방법은 유지, 새로 들어온 건물은 문자. 대상이 바뀌면 다시 확인받는다
+    open_letter(at, 3)
     assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
     assert all(d.disabled for d in csvs(at))
     at.button(key="step-2").click().run()
     at.button(key="step-3").click().run()
+    open_letter(at, 0)
     assert at.pills(key="lf-statuses").value == ["CANDIDATE", "NEEDS_CHECK"]
+    open_letter(at, 3)
     assert [d.label for d in csvs(at)] == ["문자용 CSV (1건)", "이메일용 CSV (2건)"]
+    open_letter(at, 1)
     next(b for b in at.button if b.label == "모두 해제").click().run()
     assert not csvs(at) and not at.exception
+    open_letter(at, 0)
     at.pills(key="lf-fields").set_value(["연면적(㎡)"]).run()
     at.number_input(key="lf-hi-연면적(㎡)").set_value(1.0).run()
     assert any("조건에 맞는 건물이 없습니다" in i.value for i in at.info) and not at.exception
@@ -317,6 +398,7 @@ def test_letters_send_method_and_confirm(fakes):
 def test_letters_edit_template(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()
+    open_letter(at, 2)
     box = lambda: next(t for t in at.text_area if t.key.startswith("edit-SMS"))
     box().input("직접 쓴 안내 {지번주소} {판정안내}").run()
     assert any(t.value.startswith("직접 쓴 안내 가상시") for t in at.text) and at.download_button and not at.exception
@@ -379,7 +461,7 @@ def test_home_review_editor_shows_period_warning_and_sources(fakes):
 
 
 def test_upload_review_then_start(fakes, member):
-    """공고 업로드 → 추출(초안) → 조건 확인·검수 저장(계정에 저장) → 조회 범위 → 후보 건물 찾기. 새 초안이 오면 다시 잠긴다."""
+    """공고 업로드 → 검수 저장(계정) → 후보 건물로. 조회 범위 카드는 없다. 새 초안이 오면 다음 단계가 잠긴다."""
     from core.conditions import NoticeConditions
 
     n = NoticeConditions(notice_id="uploaded-review", local_gov="서울특별시 종로구", sigungu_codes=["11110"], min_years=30)
@@ -389,40 +471,45 @@ def test_upload_review_then_start(fakes, member):
     at.session_state["draft"] = draft
     at.session_state["region"] = {"sgg": "11110", "all": True, "dongs": [], "v": 3}
     at.run()
-    assert any(h.value == "조회 범위" for h in at.subheader) and len(at.multiselect(key="home-dongs-11110").value) == 87
-    start = at.button(key="home-start")
-    assert start.disabled is True
-    assert any("검수 완료로 저장" in c.value for c in at.caption)  # 왜 잠겼는지 안내
+    assert not any(h.value == "조회 범위" for h in at.subheader)
+    assert not any(b.key == "home-to-work" for b in at.button)
     next(b for b in at.button if b.label == "검수 완료로 저장").click().run()
     assert not at.exception
     assert "draft" not in at.session_state
     from core.store import saved
 
     assert [s.notice.notice_id for s in saved.list_notices(member["account_id"])] == ["uploaded-review"]  # 계정에 저장
-    assert at.button(key="home-start").disabled is False  # 저장 뒤에도 버튼이 남고 열린다(고른 읍·면·동 유지)
-    assert len(at.multiselect(key="home-dongs-11110").value) == 87
+    assert at.button(key="home-to-work").label == "후보 건물로"
     at.run()
     assert any("card-sum" in m.value and "검수 완료" in m.value for m in at.markdown)  # 검수 카드는 요약 한 줄로 접힌다
+    at.button(key="card-w1file-edit").click().run()  # 접힌 공고 올리기를 다시 열면 다른 공고로 바꿀 수 있다
+    assert at.get("file_uploader") and at.button(key="card-w1file-fold")
+    at.button(key="home-to-work").click().run()
+    assert at.session_state["stage"] == "work"
+    at.session_state["stage"] = "home"
     at.session_state["draft"] = dict(draft, notice=n.model_copy(update={"notice_id": "second"}))
     at.session_state["reviewed"] = None
     at.run()
-    assert at.button(key="home-start").disabled is True
+    assert not any(b.key == "home-to-work" for b in at.button)
 
 
 def test_heading_shows_gu_and_dong(fakes):
     at = open_work(all_dongs=True)
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "›" in head and "모든 동" in head and 'class="crumb-dong"' in head
+    assert "소규모 노후건축물" in head and "후보 건물" in head  # 공고 없이 조례로 찾는 화면임을 제목에 붙인다
     n = at.session_state["_motion"]["crumb"]["n"]
+    at.button(key="card-w3scope-edit").click().run()
     at.multiselect(key="work-dongs-11110").set_value(["10100"]).run()
     head = next(m.value for m in at.markdown if m.value.startswith("### "))
     assert "청운동" in head and at.session_state["_motion"]["crumb"]["n"] == n + 1  # 전체를 풀면 고른 동으로
 
 
 def test_dong_picker_has_no_all_checkbox_and_warns_on_many(fakes):
-    """읍·면·동은 다중선택 하나(전체 체크박스 없음). 여러 곳(목록의 Select all 포함)이면 대장 조회가 오래 걸린다고 알린다."""
+    """읍·면·동은 다중선택 하나(전체 체크박스 없음). 여러 곳(목록의 모두 선택 포함)이면 대장 조회가 오래 걸린다고 알린다."""
     at = open_work()
-    at.button(key="card-w3scope-edit").click().run() if not any(b.label == "건축물대장 조회" for b in at.button) else None
+    if not any(m.key == "work-dongs-11110" for m in at.multiselect):
+        at.button(key="card-w3scope-edit").click().run()
     assert not any(c.key and "-all-" in c.key for c in at.checkbox)
     pick = at.multiselect(key="work-dongs-11110")
     codes = [c for c, _ in regions.list_bjdong("11110")]
@@ -445,6 +532,7 @@ def test_scope_card_has_no_condition_editor(fakes):
     at.session_state["region"] = {"sgg": "11110", "all": False, "dongs": ["10100"], "v": 1}
     at.session_state["stage"] = "work"
     at.run()
+    at.button(key="card-w3scope-edit").click().run()  # 동이 있으면 조회 범위는 접혀 있다
     assert not at.exception and at.session_state["notice-11110-False"] == "editor-check"  # 공고(초안)가 골라져 있어도
     assert not any("조건 편집" in e.label for e in at.expander)
     assert not any(b.label == "고친 조건 적용" for b in at.button)
@@ -460,6 +548,7 @@ def test_home_step_bar_locks_later_steps():
 def test_letters_pick_range_and_block_editor(fakes):
     at = run_query(open_work())
     at.button(key="step-3").click().run()
+    open_letter(at, 1)
     assert any("선택 **2**건" in m.value for m in at.markdown)
     at.text_input(key="letter-range").set_value("2").run()  # 번호로 고르기
     assert any("선택 **1**건" in m.value for m in at.markdown) and not at.error
@@ -467,6 +556,7 @@ def test_letters_pick_range_and_block_editor(fakes):
     assert any("1~2 사이" in e.value for e in at.error)
     at.text_input(key="letter-range").set_value("").run()
 
+    open_letter(at, 2)
     at.toggle(key="blocks-SMS").set_value(True).run()  # 글 상자 대신 블록 편집기
     assert not at.exception and not any(t.key.startswith("edit-SMS") for t in at.text_area)
     rev = at.session_state["letter_templates"]["SMS"]["rev"]
@@ -510,7 +600,7 @@ def test_query_conditions_live_in_region_screen_and_persist(fakes):
 
 
 def _map_table(at):
-    """대조표('지도에 표시' 열이 있는 data_editor)의 값."""
+    """건물 목록('지도에 표시' 열이 있는 data_editor)의 값."""
     for d in at.get("data_editor"):
         val = getattr(d, "value", None)
         if val is not None and "지도에 표시" in getattr(val, "columns", []):
@@ -519,9 +609,9 @@ def _map_table(at):
 
 
 def test_map_select_all_and_clear(fakes):
-    """대조표 '전체 선택/전체 해제'로 지도에서 강조할 건물을 한꺼번에 고르고 푼다(처음에는 아무것도 강조하지 않음)."""
+    """건물 목록 '전체 선택/전체 해제'로 지도에서 강조할 건물을 한꺼번에 고르고 푼다(처음에는 아무것도 강조하지 않음)."""
     at = run_query(open_work())
-    assert any("대조표" in m.value for m in at.markdown) and _map_table(at) is not None
+    assert any("건물 목록" in m.value for m in at.markdown) and _map_table(at) is not None
     assert not at.session_state["map_picks"] and not any(_map_table(at)["지도에 표시"].tolist())
     next(b for b in at.button if b.label == "전체 선택").click().run()
     assert not at.exception and len(at.session_state["map_picks"]) == len(_map_table(at)) >= 2

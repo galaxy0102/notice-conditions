@@ -2,7 +2,7 @@
 
 Level 1  시군구 경계 + 법정동 폴리곤(조회한 동은 후보 수로 채색, 미조회 동은 회색). 동을 누르면 그 동 선택
 Level 2  법정동 단위 대상 핀(MarkerCluster, 물방울 SVG 핀 하나에 색·기호로 상태 구분: 후보 ✓, 확인 필요 !, 조례만 ○, 상태 토글)
-Level 3  핀·표에서 건물을 고르면 지도 바로 아래 상세. 고른 핀만 색, 나머지는 회색. 핀 옆에는 주소만
+Level 3  핀·표에서 건물을 고르면 지도 바로 아래 '선택한 건물' 탭(접을 수 있음). 여러 건물이면 화살표로 이동. 고른 핀만 색, 나머지는 회색. 핀 옆에는 주소만
 
 지도 엔진: 네이버 지도(app/naver_map.py, Client ID와 NCP 웹 서비스 URL 등록이 있을 때) → 아니면 Leaflet(이 파일).
 두 엔진은 같은 입력을 받아 MapEvent(누른 필지·동)를 돌려준다.
@@ -20,9 +20,9 @@ from folium.plugins import MarkerCluster
 from streamlit_folium import st_folium
 
 from app import naver_map
-from app.map_style import PRIORITY, UNQUERIED, MapEvent, dong_fill, legend_html, pin_svg
+from app.map_style import UNQUERIED, MapEvent, dong_fill, legend_html, pin_svg
 from app.state import Ctx
-from app.tab_region import STATUS_ORDER
+from app.tab_region import STATUS_ORDER, apply_list_filters
 from core.store import cache
 from core import boundaries, geocode, regions
 from core.evaluator import CANDIDATE, status_labels
@@ -59,11 +59,6 @@ def _emd_counts(res: RegionResult | None, sgg: str) -> dict[str, dict[str, int]]
     return out
 
 
-def _parcels(res: RegionResult, statuses: list[str]) -> pd.DataFrame:
-    df = res.df[res.df["status"].isin(statuses)]
-    return geocode.attach_coords(df, st.session_state["geo"])
-
-
 MAP_HEIGHT = 720  # 상세를 아래로 뺀 뒤 지도를 가로·세로로 더 크게
 
 
@@ -71,11 +66,11 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     """[지도에 건물 표시] → 전체 너비 지도, 그 바로 아래 선택한 동·건물. 표는 이어서 후보 목록(tab_region.result_list)."""
     _init()
     sgg = ctx.sigungu_cd
-    show = [s for s in st.session_state.get("status-filter", STATUS_ORDER[:3]) if s in PRIORITY]  # 후보 표의 상태 필터를 같이 쓴다
-    parcels = _parcels(res, show) if res is not None and not res.df.empty else pd.DataFrame()
+    visible = apply_list_filters(res.df, ctx.basis) if res is not None and not res.df.empty else pd.DataFrame()
+    parcels = geocode.attach_coords(visible, st.session_state["geo"]) if not visible.empty else pd.DataFrame()
     mapped = parcels[parcels["geo_status"] == "OK"] if not parcels.empty else parcels
     if not parcels.empty:
-        _geocode_button(res, sgg, show)
+        _geocode_button(visible, sgg)
 
     try:
         sig = boundaries.sigungu_boundary(sgg, cache=st.session_state["bounds"])
@@ -137,19 +132,21 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
     clicked_emd = clicked_emd if clicked_emd and clicked_emd.startswith(sgg) else None
 
     pick = st.session_state.get("map_pick")
-    picked_rows = parcels[parcels["parcel_key"].astype(str) == str(pick)] if pick is not None and not parcels.empty else parcels.iloc[0:0]
-    if not picked_rows.empty:
-        _building_panel(picked_rows, str(pick))
+    panel = _panel_rows(parcels, pick)
+    if panel is not None:
+        _building_card(panel)
     elif clicked_emd:
         _dong_panel(ctx, clicked_emd, queried)
     else:
-        st.caption("핀이나 표에서 건물을 고르면 상세가 지도 바로 아래에 열립니다. "
-                   "고르지 않은 핀은 회색이 되고, 여러 건물을 고르면 그 핀이 모두 보이게 맞춰집니다. "
-                   "읍·면·동 경계를 누르면 그 동 정보가 지도 아래에 나옵니다.")
+        st.caption("핀이나 표에서 건물을 고르면 '선택한 건물' 탭이 지도 바로 아래에 열립니다. "
+                   "탭은 접을 수 있고, 여러 건물을 고르면 화살표로 옮겨 봅니다. "
+                   "고르지 않은 핀은 회색이 되고, 읍·면·동 경계를 누르면 그 동 정보가 지도 아래에 나옵니다.")
 
     if parcels.empty:
         if res is None or res.df.empty:
             st.caption("'건축물대장 조회'를 누르거나 지도에서 읍·면·동 경계를 눌러 조회하세요.")
+        else:
+            st.caption("필터에 맞는 건물이 없습니다.")
         return
     missing = parcels[parcels["geo_status"] == "좌표 없음"]
     if not missing.empty:
@@ -160,9 +157,10 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
 PROVIDER_NAME = {"naver": "네이버", "vworld": "브이월드", "none": "지오코딩 키 없음"}
 
 
-def _geocode_button(res: RegionResult, sgg: str, show: list[str]) -> None:
-    """좌표는 이 버튼을 눌러야 받는다(건축물대장 조회만으로는 지오코딩하지 않음)."""
-    pending = geocode.pending_parcels(res.df, st.session_state["geo"], tuple(show))
+def _geocode_button(df: pd.DataFrame, sgg: str) -> None:
+    """좌표는 이 버튼을 눌러야 받는다(건축물대장 조회만으로는 지오코딩하지 않음). df는 이미 목록 필터를 거친 것."""
+    show = tuple(STATUS_ORDER)
+    pending = geocode.pending_parcels(df, st.session_state["geo"], show)
     if not pending:
         st.caption(st.session_state.get("geo_msg", {}).get(sgg) or "표시할 건물의 좌표를 모두 받았습니다.")
         return
@@ -175,7 +173,7 @@ def _geocode_button(res: RegionResult, sgg: str, show: list[str]) -> None:
         return
     bar = st.progress(0.0, "좌표 조회 중")
     try:
-        g = geocode.geocode_buildings(res.df, st.session_state["geo"], statuses=tuple(show),
+        g = geocode.geocode_buildings(df, st.session_state["geo"], statuses=show,
                                       progress=lambda d, t: bar.progress(d / t, f"좌표 조회 {d}/{t}"))
     except geocode.GeocodeAuthError as e:
         st.error(str(e))
@@ -191,31 +189,87 @@ def _geocode_button(res: RegionResult, sgg: str, show: list[str]) -> None:
         st.rerun()
 
 
-def _building_panel(rows: pd.DataFrame, pick: str) -> None:
-    """지도 바로 아래. 같은 필지에 건물이 여러 동이면 고른 동을 보여 준다."""
-    from app import wheel_picker
+def _panel_rows(parcels: pd.DataFrame, pick: str | None) -> pd.DataFrame | None:
+    """탭에 보여줄 행. 표에서 둘 이상 골랐고 지금 보는 건물이 그 안에 있으면 그 목록, 아니면 고른 필지."""
+    if parcels.empty or "mgmBldrgstPk" not in parcels.columns:
+        return None
+    picks = {str(p) for p in (st.session_state.get("map_picks") or set())}
+    focus = str(st.session_state.get("map_focus_pk") or "")
+    multi = parcels[parcels["mgmBldrgstPk"].astype(str).isin(picks)].reset_index(drop=True) if len(picks) >= 2 else parcels.iloc[0:0]
+    parcel = parcels[parcels["parcel_key"].astype(str) == str(pick)].reset_index(drop=True) if pick is not None else parcels.iloc[0:0]
+    if len(multi) >= 2 and (not focus or focus in set(multi["mgmBldrgstPk"].astype(str))):
+        return multi
+    if not parcel.empty:
+        return parcel
+    if len(multi) >= 2:
+        return multi
+    return None
+
+
+def _parcel_of(row: pd.Series) -> str:
+    if "parcel_key" in row.index and pd.notna(row["parcel_key"]):
+        return str(row["parcel_key"])
+    return geocode.parcel_key(row)
+
+
+def _show_building(pk: str, parcel: str) -> None:
+    ss = st.session_state
+    ss["map_focus_pk"] = pk
+    ss["map_pick"] = ss["map_focus"] = parcel
+    ss["map_table_sel"] = (parcel, pk)
+
+
+def _building_card(rows: pd.DataFrame) -> None:
+    """지도 바로 아래. 접을 수 있는 '선택한 건물' 탭. 표에서 여러 건물을 고르면 좌우 화살표로 옮긴다."""
+    from app import ui, wheel_picker
     from app.tab_region import _letter_buttons, detail_panel
     from core.evaluator import label_of
 
+    ss = st.session_state
     pks = [str(rows.iloc[j]["mgmBldrgstPk"]) for j in range(len(rows))]
-    focus = st.session_state.get("map_focus_pk")
-    key = f"map-bldg-{pick}"
-    if focus in pks:
-        st.session_state[key] = focus  # 핀·표에서 고른 동을 휠에 맞춘다
-    if len(rows) > 1:
-        chosen = wheel_picker.wheel_select(
-            st, f"이 필지의 건물 {len(rows)}동", pks, key=key,
-            format_func=lambda pk: _row_label(rows, pk, label_of),
-        )
-        i = pks.index(chosen)
-        if chosen != focus:
-            st.session_state["map_focus_pk"] = chosen
-            st.session_state["map_table_sel"] = (pick, chosen)
-    else:
-        i = 0
-        st.session_state["map_focus_pk"] = pks[0]
-    detail_panel(rows.iloc[i], compact=False, key_prefix="map-")
-    _letter_buttons(rows.iloc[i])
+    focus = str(ss.get("map_focus_pk") or "")
+    if focus not in pks:
+        _show_building(pks[0], _parcel_of(rows.iloc[0]))
+        focus = pks[0]
+    i = pks.index(focus)
+    row = rows.iloc[i]
+    addr = str(row.get("platPlc") or "주소 없음")
+    token = (str(ss.get("map_pick")), focus, tuple(pks))
+    if token != ss.get("picked-token"):
+        ss["picked-token"] = token
+        ss["picked-open"] = True
+    arrows = len(pks) >= 2 and len({str(p) for p in (ss.get("map_picks") or set())} & set(pks)) >= 2
+    if not ss.get("picked-open", True):
+        ui.card("picked", "선택한 건물", state="done", summary=addr, chevron=True,
+                on_edit=lambda: ss.update({"picked-open": True}))
+        return
+    with ui.card("picked", "선택한 건물", chevron=True, on_fold=lambda: ss.update({"picked-open": False})):
+        if arrows:
+            prev, nxt = rows.iloc[(i - 1) % len(pks)], rows.iloc[(i + 1) % len(pks)]
+            nav = st.container(key="picked-nav", horizontal=True, vertical_alignment="center")
+            nav.button("이전", key="picked-prev", type="tertiary", icon=":material/chevron_left:",
+                       on_click=_show_building, args=(str(prev["mgmBldrgstPk"]), _parcel_of(prev)))
+            nav.markdown(
+                f'<p class="picked-count"><b>{i + 1}</b><span> / {len(pks)}</span></p>',
+                unsafe_allow_html=True,
+            )
+            nav.button("다음", key="picked-next", type="tertiary", icon=":material/chevron_right:",
+                       icon_position="right",
+                       on_click=_show_building, args=(str(nxt["mgmBldrgstPk"]), _parcel_of(nxt)))
+        elif len(rows) > 1:
+            pick = _parcel_of(row)
+            key = f"map-bldg-{pick}"
+            ss[key] = focus  # 핀·표에서 고른 동을 휠에 맞춘다
+            chosen = wheel_picker.wheel_select(
+                st, f"이 필지의 건물 {len(rows)}동", pks, key=key,
+                format_func=lambda pk: _row_label(rows, pk, label_of),
+            )
+            i = pks.index(chosen)
+            row = rows.iloc[i]
+            if chosen != focus:
+                _show_building(chosen, pick)
+        detail_panel(row, compact=False, key_prefix="map-")
+        _letter_buttons(row)
 
 
 def _row_label(rows: pd.DataFrame, pk: str, label_of) -> str:

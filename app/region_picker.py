@@ -102,10 +102,11 @@ def _valid(key: str, options: list, fallback=None) -> None:
         st.session_state[key] = fallback
 
 
-def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
+def render(box, prefix: str, search: bool = True, row: bool = False, *, split: bool = False) -> Region:
     """box: st 또는 열 같은 컨테이너. 도 → 시·군 → 구·군을 휠로 고르고, 앞 단계를 고르면 다음 휠이 미끄러져 나온다.
 
     row=True면 휠을 나란히(처음 화면), 아니면 위아래로. 휴대폰에서는 운영체제 기본 선택 창.
+    split=True면 이름 검색과 휠·읍·면·동을 서로 다른 칸에 둔다.
     """
     ss = st.session_state
     if ss.pop(f"{prefix}-clear-q", False):  # 검색 결과를 골랐으면 검색어를 비운다(입력칸을 그리기 전에만 바꿀 수 있다)
@@ -113,13 +114,15 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
     _sync(prefix)  # 다른 화면에 다녀와 지워진 위젯 값을 보관한 선택으로 다시 채운다
     marked = set(ss.get("notice_region_codes") or [])
     rows = 5 if row else 3
+    find = box.container(key=f"{prefix}-find") if split and search else box
+    region = box.container(key=f"{prefix}-region") if split else box
 
     if search:
-        q = box.text_input("지역 이름으로 찾기", key=f"{prefix}-q", placeholder="예: 청운동, 수원 장안구, 대전 중구")
+        q = find.text_input("지역 이름으로 찾기", key=f"{prefix}-q", placeholder="예: 청운동, 수원 장안구, 대전 중구")
         if q.strip():
             hits = regions.search(q)
             if hits:
-                with _ctx(box):
+                with _ctx(find):
                     i = wheel_picker.wheel(
                         f"찾은 지역 {len(hits)}곳" + (" (앞 30곳)" if len(hits) >= 30 else ""), range(len(hits)), None,
                         key=f"{prefix}-hit-wheel-{q.strip()}", rows=3, hint="돌리거나 눌러 지역 고르기",
@@ -129,9 +132,11 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
                     _apply_hit(prefix, hits[i])
                     st.rerun()
             else:
-                box.caption("맞는 지역이 없습니다. 띄어쓰기로 나눠 보세요(예: '수원 장안').")
+                find.caption("맞는 지역이 없습니다. 띄어쓰기로 나눠 보세요(예: '수원 장안').")
 
-    slots = iter(box.columns(3, gap="small") if row else (box, box, box))
+    # 칸은 항상 셋(다음 휠이 같은 실행에 나타날 수 있다). 비어 있는 칸은 CSS가 접고, 나온 휠이 가로를 나눈다.
+    wheel_row = region.container(key=f"{prefix}-wheels") if row else region
+    slots = iter(wheel_row.columns(3, gap="small") if row else (region, region, region))
 
     def pick(label: str, k: str, options: list, fmt, first: bool = False):
         """휠 하나. 고른 값은 {prefix}-{k}에 둔다(검색·공고 지역 적용과 같은 자리)."""
@@ -178,7 +183,7 @@ def render(box, prefix: str, search: bool = True, row: bool = False) -> Region:
         gu = ss.get(f"{prefix}-gu")
     sgg = code_of.get(gu) if gu is not None else None
 
-    all_sel, dongs = _dong_widgets(box, prefix, sgg) if sgg else (False, [])
+    all_sel, dongs = _dong_widgets(region, prefix, sgg) if sgg else (False, [])
     return _commit(prefix, sgg, all_sel, dongs)
 
 
@@ -186,7 +191,7 @@ SLOW_DONGS = 6  # 이만큼 고르면 건축물대장 조회가 눈에 띄게 �
 
 
 def _dong_widgets(box, prefix: str, sgg: str) -> tuple[bool, list[str]]:
-    """읍·면·동 다중선택 하나. 목록의 'Select all'로 모두 고르면 '전체'(all)로 본다."""
+    """읍·면·동 다중선택 하나. 목록의 '모두 선택'으로 모두 고르면 '전체'(all)로 본다."""
     ss = st.session_state
     names = dict(regions.list_bjdong(sgg))
     dk = f"{prefix}-dongs-{sgg}"

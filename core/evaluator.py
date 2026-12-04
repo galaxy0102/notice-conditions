@@ -177,12 +177,17 @@ def _structure_tokens(values: list[str]) -> tuple[list[str], list[str]]:
 
 def table_from_notice(n: NoticeConditions, eval_date: date, options: EvalOptions) -> tuple[Table, list[str]]:
     ref, warn = n.age_reference_date(eval_date)
-    ut, uu = _use_tokens(n.use_filter)
-    st, su = _structure_tokens(n.structure_filter)
+    hard_uses = [v for v in n.use_filter if not normalize.is_priority_phrase(v)]
+    hard_structs = [v for v in n.structure_filter if not normalize.is_priority_phrase(v)]
+    priority_from_filters = [v for v in (*n.use_filter, *n.structure_filter) if normalize.is_priority_phrase(v)]
+    ut, uu = _use_tokens(hard_uses)
+    st, su = _structure_tokens(hard_structs)
     covered = ("집합건", "공동주택")
-    checklist = list(n.offmap_conditions) + [
-        f"공고 제외대상 해당 여부: {e}" for e in n.exclusions if not any(w in e for w in covered)
-    ]
+    checklist = (
+        list(n.offmap_conditions)
+        + [f"우선 지원 기준(필수 제한 아님): {p}" for p in dict.fromkeys(priority_from_filters)]
+        + [f"공고 제외대상 해당 여부: {e}" for e in n.exclusions if not any(w in e for w in covered)]
+    )
     t = Table(
         label="공고",
         age_ref=ref,

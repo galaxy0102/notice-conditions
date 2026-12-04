@@ -108,13 +108,20 @@ def to_notice(out: ExtractOut, notice_id: str | None = None, business_type: Busi
     keep("max_area", out.area_text)
 
     uses: list[str] = []
+    priorities = list(out.priority_criteria.value)
     for u in out.use_conditions.value:
+        if normalize.is_priority_phrase(u):
+            priorities.append(u)
+            continue
         t, bad = normalize.use_tokens(u)
         uses += t + bad  # 해석 못 한 원문도 남긴다 → 판정에서 확인필요(조건이 사라지지 않게)
         issues += [f"용도 '{b}'를 표준 용도로 바꾸지 못했습니다" for b in bad]
     keep("use_filter", out.use_conditions)
     structs: list[str] = []
     for s in out.structure_conditions.value:
+        if normalize.is_priority_phrase(s):
+            priorities.append(s)
+            continue
         t, bad = normalize.structure_tokens(s)
         structs += t + bad
         issues += [f"구조 '{b}'를 표준 구조로 바꾸지 못했습니다" for b in bad]
@@ -175,7 +182,7 @@ def to_notice(out: ExtractOut, notice_id: str | None = None, business_type: Busi
         multi_housing_excluded=out.multi_housing_excluded.value,
         exclusions=out.exclusions.value,
         selection_method=sel,
-        priority_rules=out.priority_criteria.value,
+        priority_rules=list(dict.fromkeys(priorities)),
         offmap_conditions=out.offmap_conditions.value,
         support_content=out.support_content.value,
         scale=out.scale.value,

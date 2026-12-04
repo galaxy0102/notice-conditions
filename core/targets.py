@@ -122,9 +122,10 @@ def apply(df: pd.DataFrame, f: Filters) -> pd.DataFrame:
 # ---------------------------------------------------------------- 발송 파일
 
 
-def sendable_body(template: str, row: dict, notice: NoticeConditions | None, today: date) -> str:
+def sendable_body(template: str, row: dict, notice: NoticeConditions | None, today: date,
+                  overrides: dict | None = None) -> str:
     """받는 사람에게 갈 본문. 담당자용 '발송 전 담당자 검토' 줄은 뺀다(화면에서 확인을 받는다)."""
-    text = letters.fill(template, row, notice, today)
+    text = letters.fill(template, row, notice, today, overrides)
     return "\n".join(line for line in text.splitlines() if "발송 전 담당자 검토" not in line).strip()
 
 
@@ -133,10 +134,11 @@ def _cell(v: str) -> str:
     return "'" + v if v.startswith(("=", "+", "-", "@")) else v
 
 
-def send_table(rows: pd.DataFrame, template: str, notice: NoticeConditions | None, today: date, method: str) -> pd.DataFrame:
+def send_table(rows: pd.DataFrame, template: str, notice: NoticeConditions | None, today: date, method: str,
+               overrides: dict | None = None) -> pd.DataFrame:
     out = []
     for r in rows.to_dict("records"):
-        body = sendable_body(template, r, notice, today)
+        body = sendable_body(template, r, notice, today, overrides)
         item = {
             "받는사람": letters.recipient(r),
             ("휴대전화번호" if method == SMS else "이메일주소"): "",
@@ -159,5 +161,6 @@ def send_table(rows: pd.DataFrame, template: str, notice: NoticeConditions | Non
     return pd.DataFrame(out)
 
 
-def send_csv(rows: pd.DataFrame, template: str, notice: NoticeConditions | None, today: date, method: str) -> bytes:
-    return send_table(rows, template, notice, today, method).to_csv(index=False).encode("utf-8-sig")
+def send_csv(rows: pd.DataFrame, template: str, notice: NoticeConditions | None, today: date, method: str,
+             overrides: dict | None = None) -> bytes:
+    return send_table(rows, template, notice, today, method, overrides).to_csv(index=False).encode("utf-8-sig")

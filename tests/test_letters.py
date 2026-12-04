@@ -57,6 +57,13 @@ def test_fill_status_phrases_and_values():
         assert word not in a
 
 
+def test_notice_and_status_overrides_replace_filled_text():
+    text = L.fill("{{접수기간}} {{판정안내}} {{지번주소}}", row(), NOTICE,
+                  overrides={"접수기간": "3월 한 달", "판정안내": "점검 대상입니다", "지번주소": "다른주소"})
+    assert "3월 한 달" in text and "점검 대상입니다" in text
+    assert "가상시 가상구 가상동 1-2" in text  # 건물 블록은 건물마다 달라 덮지 않는다
+
+
 def test_missing_notice_fields_marked():
     text = L.fill(L.make_template(None, "elder"), row(useAprDay="", age_years=None), None)
     assert L.MISSING in text and "(대장 미기재)" in text and "확인 필요" in text

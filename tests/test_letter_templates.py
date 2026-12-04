@@ -10,7 +10,7 @@ from core import letters, targets
 from core.llm import factory
 from core.llm.base import Usage
 from core.store import accounts, saved, terms
-from tests.test_app_smoke import fakes, member, open_work, run_query  # noqa: F401 - fixture
+from tests.test_app_smoke import fakes, member, open_letter, open_work, run_query  # noqa: F401 - fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 ALL = {k: t.version for k, t in terms.TERMS.items()}
@@ -75,6 +75,7 @@ def test_member_saves_and_loads_letter_template(fakes, member):  # noqa: F811
     at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     run_query(at)
     at.button(key="step-3").click().run()
+    open_letter(at, 2)
     box = lambda: next(t for t in at.text_area if t.key.startswith("edit-SMS"))  # noqa: E731
     box().input("내가 쓴 틀 {{지번주소}} {{판정안내}}").run()
     at.text_input(key="tpl-name-SMS").input("내 문자 틀").run()
@@ -93,6 +94,7 @@ def test_guest_sees_login_hint_for_templates(fakes):  # noqa: F811
     at.session_state["account"] = {"account_id": None, "login_id": "guest", "guest": True}
     at.session_state["shared.mode"] = "work"  # 허브를 건너뛰고 실무용
     at.button(key="step-3").click().run()
+    open_letter(at, 2)
     assert any("로그인하면" in c.value for c in at.caption)
     with pytest.raises(KeyError):
         at.text_input(key="tpl-name-SMS")

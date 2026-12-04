@@ -199,3 +199,22 @@ def test_use_exclusion_is_not_read_as_inclusion(text):
 
 def test_structure_exclusion_is_not_read_as_inclusion():
     assert normalize.structure_tokens("조적조 제외") == ([], ["조적조 제외"])
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("건축물 용도에 주택을 포함한 건축물", (["주택"], [])),
+        ("주택을 포함한 건축물", (["주택"], [])),
+        ("주택 및 제1·2종 근린생활시설", (["제1종근생", "제2종근생", "주택"], [])),
+        ("단독주택 및 공동주택", (["단독주택", "공동주택"], [])),
+        ("비주거용 건축물", ([], ["비주거용 건축물"])),
+    ],
+)
+def test_use_tokens_sentence_and_compound_housing(text, expected):
+    assert normalize.use_tokens(text) == expected
+
+
+def test_is_priority_phrase():
+    assert normalize.is_priority_phrase("건축물 용도에 주택을 포함한 건축물 우선 지원") is True
+    assert normalize.is_priority_phrase("건축물 용도에 주택을 포함한 건축물") is False

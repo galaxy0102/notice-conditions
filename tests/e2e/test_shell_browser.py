@@ -1,5 +1,6 @@
 """진입·허브 셸(실제 브라우저): C1 모달 확장·닫기·흐림, 인증 실패·성공 전환, S1 시트·2단계 삭제, G0/W0 라우팅, 헤더 제목으로 C2 복귀."""
 
+import re
 import sqlite3
 
 import pytest
@@ -191,3 +192,125 @@ def test_phone_width_fits_c1_and_signup_modal(app_server, page: Page):
     box = modal(page).bounding_box()
     assert box["x"] >= 0 and box["y"] >= 0 and box["x"] + box["width"] <= 375 and box["y"] + box["height"] <= 667
     expect(modal(page).get_by_role("button", name="계정 등록")).to_be_in_viewport()  # 제출 버튼은 늘 보인다
+
+
+def test_c1_blueprint_grid_scroll_and_contrast(app_server, page: Page):
+    """① C1 스크롤 시 3D 격자 transform 갱신, ③ 라이트 배경 위 타이틀·버튼 대비(WCAG AA >= 4.5) 검증."""
+    url, _ = app_server
+    page.goto(url)
+    root = page.locator(".ehs")
+    c1 = page.locator(".ehs .c1")
+    expect(c1).to_be_visible(timeout=WAIT)
+
+    grid = page.locator(".ehs .bp-grid")
+    expect(page.locator(".ehs .bp-bg")).to_be_visible()
+    before_tf = grid.evaluate("g => g.style.transform")
+
+    scroll_h = root.evaluate("r => r.scrollHeight")
+    vp_h = page.viewport_size["height"]
+    assert scroll_h >= vp_h * 1.75  # 180vh 이상 스크롤 영역 확보
+
+    root.evaluate("r => { r.scrollTop = 420; r.dispatchEvent(new Event('scroll')); }")
+    page.wait_for_timeout(350)
+    after_tf = grid.evaluate("g => g.style.transform")
+    assert after_tf != before_tf and "translate3d(0px," in after_tf or "translate3d(0," in after_tf
+
+    ratios = root.evaluate("""r => {
+      const parseRgb = (s) => {
+        const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?\\)/);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])] : [255,255,255,1];
+      };
+      const lum = ([r, g, b]) => {
+        const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const cr = (fg, bg) => {
+        const l1 = lum(fg), l2 = lum(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+      const blend = (fg, bg) => [
+        fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+        fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+        fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+        1,
+      ];
+      const canvas = parseRgb(getComputedStyle(r).backgroundColor);
+      const heroBg = blend(parseRgb(getComputedStyle(r.querySelector('.hero')).backgroundColor), canvas);
+      const title = parseRgb(getComputedStyle(r.querySelector('#ehs-c1-title')).color);
+      const out = { title: cr(title, heroBg) };
+      for (const [key, sel] of [['login', '[data-open="login"]'], ['signup', '[data-open="signup"]'], ['guest', '[data-open="guest"]']]) {
+        const el = r.querySelector(sel);
+        const fg = parseRgb(getComputedStyle(el).color);
+        const bg = blend(parseRgb(getComputedStyle(el).backgroundColor), heroBg);
+        out[key] = cr(fg, bg);
+      }
+      return out;
+    }""")
+    for name, ratio in ratios.items():
+        assert ratio >= 4.5, f"{name} contrast ratio {ratio:.2f} < 4.5"
+
+
+def test_c1_to_c2_blueprint_grid_expand_dissolve_and_reset(app_server, page: Page):
+    """② C1 → C2 → header 전 단계에서 격자 배경 유지 및 C1 복귀 시 초기 상태 리셋."""
+    url, _ = app_server
+    page.goto(url)
+    root = page.locator(".ehs")
+    expect(page.locator(".ehs .c1")).to_be_visible(timeout=WAIT)
+
+    root.evaluate("""r => {
+      window.__bpStages = [];
+      new MutationObserver(() => {
+        if (r.classList.contains('bp-leaving')) window.__bpStages.push('leaving');
+        if (r.classList.contains('bp-leaving-active')) window.__bpStages.push('active');
+      }).observe(r, { attributes: true, attributeFilter: ['class'] });
+    }""")
+
+    click(page.locator(".ehs .c1").get_by_role("button", name="게스트로 진행"))
+    modal(page).get_by_role("button", name="게스트로 진행").click()
+
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+    expect(page.locator(".ehs .s1")).to_be_visible(timeout=WAIT)
+    expect(page.locator(".ehs .bp-bg")).to_be_visible()
+    expect(page.locator("#ehs-global-bp")).to_be_hidden()
+    expect(root).to_have_class(re.compile(r"bp-leaving-active"), timeout=WAIT)
+    stages = page.evaluate("window.__bpStages")
+    assert "leaving" in stages and "active" in stages
+
+    c2_before = page.locator(".ehs .bp-grid").evaluate("g => g.style.transform")
+    root.evaluate("r => r.dispatchEvent(new WheelEvent('wheel', { deltaY: 260, bubbles: true }))")
+    page.wait_for_timeout(300)
+    c2_after = page.locator(".ehs .bp-grid").evaluate("g => g.style.transform")
+    assert c2_after != c2_before
+
+    route(page, "사업 공고 직접 업로드")
+    expect(page.get_by_role("heading", name="사업 공고 직접 업로드")).to_be_visible(timeout=WAIT)
+    expect(page.locator(".ehs .bp-bg")).to_be_hidden()
+    expect(page.locator("#ehs-global-bp")).to_be_visible()
+    z_bp, z_app = page.evaluate("""() => [
+      Number(getComputedStyle(document.getElementById('ehs-global-bp')).zIndex),
+      Number(getComputedStyle(document.querySelector('[data-testid="stAppViewContainer"]')).zIndex),
+    ]""")
+    assert z_app > z_bp  # Streamlit 카드·콘텐츠는 항상 격자 배경 위에 위치
+
+    hdr_grid = page.locator("#ehs-global-bp .ehs-bp-grid")
+    hdr_before = hdr_grid.evaluate("g => g.style.transform")
+    page.evaluate("""() => {
+      const m = document.querySelector('[data-testid="stMain"]');
+      if (m && m.scrollHeight > m.clientHeight + 2) {
+        m.scrollTop = 260;
+        m.dispatchEvent(new Event('scroll'));
+      } else {
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 260, bubbles: true }));
+      }
+    }""")
+    page.wait_for_timeout(300)
+    hdr_after = hdr_grid.evaluate("g => g.style.transform")
+    assert hdr_after != hdr_before
+
+    click(page.locator(".ehs .brand"))
+    expect(page.locator(".ehs .c2")).to_be_visible(timeout=WAIT)
+    click(page.locator(".ehs .who-act"))  # 게스트 '로그인' → C1 복귀
+    expect(page.locator(".ehs .c1")).to_be_visible(timeout=WAIT)
+    expect(page.locator(".ehs .bp-bg")).to_be_visible()
+    expect(page.locator("#ehs-global-bp")).to_be_hidden()
+    assert root.evaluate("r => r.scrollTop") == 0

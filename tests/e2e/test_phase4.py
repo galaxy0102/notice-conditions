@@ -17,6 +17,8 @@ def test_letters_csv_file_is_made(app_server, page: Page, monkeypatch):
 
     to_candidates(page, app_server, monkeypatch)
     step(page, "3 안내문")
+    page.get_by_role("button", name="내려받기", exact=True).click(timeout=WAIT)
+    settle(page)
     page.get_by_text(re.compile("대상과 문구를 확인했습니다")).click(timeout=WAIT)
     settle(page)
     with page.expect_download(timeout=WAIT) as dl:
@@ -30,6 +32,7 @@ def test_report_from_uploaded_docx(app_server, page: Page, monkeypatch, tmp_path
     from tests.test_doc_parse import docx_bytes
 
     to_candidates(page, app_server, monkeypatch)
+    page.get_by_role("button", name="3 안내문").click(timeout=WAIT)
     page.get_by_role("button", name="보고서 만들기").click(timeout=WAIT)
     settle(page)
     page.get_by_role("tab", name="보고서 틀로 만들기").click(timeout=WAIT)

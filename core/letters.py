@@ -297,12 +297,20 @@ def building_values(row: dict) -> dict[str, str]:
     }
 
 
-def fill(template: str, row: dict, notice: NoticeConditions | None, today: date | None = None) -> str:
-    """today를 주면 접수가 마감된 공고일 때 맨 위에 마감 사실을 적는다(closed_line)."""
+def fill(template: str, row: dict, notice: NoticeConditions | None, today: date | None = None,
+         overrides: dict | None = None) -> str:
+    """today를 주면 접수가 마감된 공고일 때 맨 위에 마감 사실을 적는다(closed_line).
+
+    overrides는 공고·판정 블록만 바꾼다. 건물 블록은 건물마다 달라 여기서 덮지 않는다.
+    """
     status = row.get("status")
     if status not in STATUS_PHRASE:
         raise LetterBlockedError("안내문은 후보·확인필요 건물만 만듭니다.")
     values = notice_values(notice) | building_values(row) | {STATUS_PLACEHOLDER: STATUS_PHRASE[status]}
+    allowed = set(NOTICE_PLACEHOLDERS) | {STATUS_PLACEHOLDER}
+    for k, v in (overrides or {}).items():
+        if k in allowed and str(v).strip():
+            values[k] = str(v).strip()
     text = _PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), normalize(template))
     closed = closed_line(notice, today) if today else None
     return f"{closed}\n\n{text}" if closed else text

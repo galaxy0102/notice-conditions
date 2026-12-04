@@ -54,7 +54,7 @@ def home(mode: str) -> AppTest:
 
 def test_upload_screen_shows_notice(real_llm):
     at = home("upload")
-    assert any(llm_notice.TEXT in c.value for c in at.caption)
+    assert any(llm_notice.FILE_TEXT in c.value for c in at.caption)
 
 
 def test_region_search_shows_notice(real_llm):
