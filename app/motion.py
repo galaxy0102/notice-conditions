@@ -54,15 +54,20 @@ def view(name: str, scope: str = "stage"):
 
 
 def step_bar(view_name, nav: dict | None = None, *, steps: tuple[str, ...] = STEPS, of: dict | None = None,
-             scope: str = "steps", aside: Callable[[], None] | None = None) -> None:
+             scope: str = "steps", aside: Callable[[], None] | None = None,
+             on_back: Callable[[], None] | None = None) -> None:
     """단계 표시줄. nav={단계 번호: 누르면 부를 함수}, 없는 단계는 꺼 둔다. 단계 번호가 바뀔 때만 다시 채워진다.
-    steps·of(화면 이름 → 단계 번호)를 주면 다른 흐름(일반인)의 단계, aside는 막대 오른쪽 끝에 그릴 조용한 동작."""
+    steps·of(화면 이름 → 단계 번호)를 주면 다른 흐름(일반인)의 단계, aside는 막대 오른쪽 끝에 그릴 조용한 동작.
+    on_back이 있으면 맨 앞에 이전 단계로 가는 뒤로 버튼을 둔다."""
     cur = (of or STEP_OF).get(view_name, 1)
     d, n = _track(scope, cur, rank=int)
     nav = nav or {}
     now = f"{cur} {steps[cur - 1]}" if cur else "단계 밖"
     st.markdown(f'<p class="sr-only">지금 단계: {html.escape(now)}</p>', unsafe_allow_html=True)
     with st.container(horizontal=True, key=f"stepnav-{d}-{n}", vertical_alignment="center"):
+        if on_back:
+            st.button("뒤로", key=f"step-back-{scope}", icon=":material/arrow_back:",
+                      type="tertiary", on_click=on_back)
         for i, label in enumerate(steps, 1):
             here = i == cur
             st.button(

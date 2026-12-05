@@ -189,6 +189,7 @@ def test_upload_without_a_notice_can_search_by_ordinance(fakes, wheels):
     at.button(key="home-start").click().run()
     assert not at.exception and at.session_state["stage"] == "work"
     assert at.session_state["notice-11110-False"] == "__none__"
+    assert "notice-11110-False" not in wheels.shown  # 조례만 고르고 들어오면 공고 휠은 없다
 
 
 def test_member_loads_a_saved_notice_on_the_upload_card(fakes, member):
@@ -233,6 +234,7 @@ def test_home_cascade_doe_si_gu_dong_then_start(fakes, wheels):
     at.button(key="card-w3scope-edit").click().run()  # 동이 있으면 조회 범위는 접혀 있다
     assert at.session_state["region"]["sgg"] == "41111" and len(at.multiselect(key="work-dongs-41111").value) == 2
     assert at.session_state["notice-41111-False"] == "__none__"  # 작업 화면은 공고 없이 조례 기준으로 연다
+    assert "notice-41111-False" not in wheels.shown
 
 
 def test_home_wheel_change_resets_lower_levels(fakes, wheels):
@@ -542,6 +544,7 @@ def test_home_step_bar_locks_later_steps():
     at = new_app()
     at.run()
     assert at.button(key="step-1-cur").proto.type == "primary"
+    assert at.button(key="step-back-steps").label == "뒤로"
     assert at.button(key="step-2").disabled and at.button(key="step-3").disabled  # 검수 전에는 못 간다
 
 

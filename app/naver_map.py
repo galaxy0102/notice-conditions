@@ -149,14 +149,20 @@ function draw(root) {
   }
   map.data.setStyle(f => style(root, f));
   if (root._pSig !== d.parcels_sig) { root._pSig = d.parcels_sig; clearMarkers(root); clearBubbles(root); }
-  const bs = JSON.stringify(d.bbox);
-  if (d.bbox && root._bbox !== bs) {
-    root._bbox = bs;
-    map.fitBounds(new N.LatLngBounds(new N.LatLng(d.bbox[0][0], d.bbox[0][1]), new N.LatLng(d.bbox[1][0], d.bbox[1][1])), {margin: 32});
-  }
-  if (d.focus && root._focus !== d.focus) {
-    const p = d.parcels.find(x => x.key === d.focus);
-    if (p) { map.setCenter(new N.LatLng(p.lat, p.lng)); map.setZoom(18); root._pendingAddr = d.focus; }
+  const pin = d.focus && (d.parcels || []).find(x => x.key === d.focus);
+  const focusTok = pin ? d.focus + '@' + (d.zoom_seq || 0) : '';
+  if (pin && root._focusTok !== focusTok) {
+    root._focusTok = focusTok;
+    root._bbox = JSON.stringify(d.bbox);  // 넓은 구역 맞추기가 핀 확대를 덮지 않게
+    map.setCenter(new N.LatLng(pin.lat, pin.lng));
+    map.setZoom(18);
+    root._pendingAddr = d.focus;
+  } else {
+    const bs = JSON.stringify(d.bbox);
+    if (d.bbox && root._bbox !== bs) {
+      root._bbox = bs;
+      map.fitBounds(new N.LatLngBounds(new N.LatLng(d.bbox[0][0], d.bbox[0][1]), new N.LatLng(d.bbox[1][0], d.bbox[1][1])), {margin: 32});
+    }
   }
   root._focus = d.focus || null;
   layer(root);
@@ -220,14 +226,14 @@ def dong_bubbles(items: list[dict], names: dict[str, str] | None = None) -> list
 
 
 def render(*, key: str, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], dongs: list[dict],
-           focus: str | None, bbox: list | None, basis: str, map_id: str, height: int = 620) -> MapEvent:
+           focus: str | None, bbox: list | None, basis: str, map_id: str, height: int = 620, zoom_seq: int = 0) -> MapEvent:
     labels = status_labels(basis)
     sig = hashlib.sha1(json.dumps([(p["key"], p["status"], p.get("picked", False), p.get("dim", False)) for p in parcels]).encode()).hexdigest()[:12]
     res = _component(
         key="naver-map",
         data={
             "key": key, "sigungu": sigungu, "emd": emd, "emd_style": emd_style, "parcels": parcels, "parcels_sig": sig,
-            "dongs": dongs, "focus": focus, "bbox": bbox, "map_id": map_id, "height": height,
+            "dongs": dongs, "focus": focus, "zoom_seq": zoom_seq, "bbox": bbox, "map_id": map_id, "height": height,
             "svgs": {s: pin_svg(s, 30, labels[s]) for s in PRIORITY}, "order": {s: i for i, s in enumerate(PRIORITY)},
             "svgs_big": {s: pin_svg(s, BIG, labels[s]) for s in PRIORITY}, "big": BIG,  # 대조표에서 체크한 건물
             "svgs_dim": {s: pin_svg(s, 30, labels[s], dim=True) for s in PRIORITY},

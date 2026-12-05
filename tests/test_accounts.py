@@ -69,6 +69,21 @@ def test_authenticate():
     assert accounts.authenticate("user3", "pw123456") is None
 
 
+def test_change_password_and_delete_account():
+    a = accounts.create_account("user4", "pw123456", ALL)
+    with pytest.raises(accounts.AccountError, match="맞지 않습니다"):
+        accounts.change_password(a.id, "wrong-pass", "newpass99")
+    with pytest.raises(accounts.AccountError, match="8자 이상"):
+        accounts.change_password(a.id, "pw123456", "short")
+    accounts.change_password(a.id, "pw123456", "newpass99")
+    assert accounts.authenticate("user4", "newpass99") is not None
+    assert accounts.authenticate("user4", "pw123456") is None
+    with pytest.raises(accounts.AccountError, match="맞지 않습니다"):
+        accounts.delete_account(a.id, "pw123456")
+    accounts.delete_account(a.id, "newpass99")
+    assert accounts.authenticate("user4", "newpass99") is None
+
+
 def test_bootstrap_from_env_creates_admin_once(monkeypatch):
     monkeypatch.setenv("APP_ID", "admin")
     monkeypatch.setenv("APP_PASSWORD", "pw123456")

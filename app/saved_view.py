@@ -127,6 +127,8 @@ def _general_row(aid: int, w: saved.SavedWork) -> None:
 
 def render() -> None:
     """전체 관리(셸 S1 맨 아래 '전체 관리'): 조건 편집·공고 파일 내려받기까지."""
+    st.button("뒤로", key="saved-back", icon=":material/arrow_back:", type="tertiary",
+              on_click=lambda: st.session_state.update({state.MODE: None}))
     st.subheader("전체 관리")
     if not account.is_member():
         st.info("게스트는 작업을 저장하지 않습니다. 저장·불러오기는 로그인하거나 회원가입한 뒤에 쓸 수 있습니다.")

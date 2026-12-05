@@ -10,7 +10,29 @@
 
   <header class="bar">
     <button type="button" class="brand" data-act="home"><span class="brand-full">소규모 노후건축물 지원 사업 대상 검색</span><span class="brand-short">노후건축물 지원 대상 검색</span></button>
-    <div class="who"><span class="who-name"></span><button type="button" class="link who-act"></button></div>
+    <div class="who">
+      <div class="who-menu">
+        <button type="button" class="who-name" aria-haspopup="dialog" aria-expanded="false" hidden></button>
+        <div class="acct" role="dialog" aria-label="계정 관리" hidden>
+          <p class="acct-title">계정 관리</p>
+          <form class="acct-pw" novalidate>
+            <label class="field"><span>현재 비밀번호</span><input name="cur" type="password" autocomplete="current-password"></label>
+            <label class="field"><span>새 비밀번호</span><input name="next" type="password" autocomplete="new-password"></label>
+            <p class="err acct-pw-err" role="alert"></p>
+            <button type="submit" class="btn primary wide">비밀번호 변경</button>
+          </form>
+          <button type="button" class="link acct-del">계정 삭제</button>
+          <form class="acct-del-form" hidden novalidate>
+            <p class="m-note">저장한 작업도 함께 지워집니다. 비밀번호를 입력하면 삭제됩니다.</p>
+            <label class="field"><span>비밀번호</span><input name="pw" type="password" autocomplete="current-password"></label>
+            <p class="err acct-del-err" role="alert"></p>
+            <button type="submit" class="btn wide acct-del-go">계정을 삭제</button>
+          </form>
+          <p class="acct-ok" role="status"></p>
+        </div>
+      </div>
+      <button type="button" class="link who-act"></button>
+    </div>
   </header>
 
   <main class="stage">
@@ -25,9 +47,7 @@
           </div>
           <button type="button" class="btn quiet wide" data-open="guest">게스트로 진행</button>
         </div>
-        <span class="bp-scroll-hint" aria-hidden="true">아래로 스크롤하여 도면 탐색</span>
       </div>
-      <div class="c1-intro-slot" aria-hidden="true"></div>
     </section>
 
     <section class="c2" aria-labelledby="ehs-c2-title">

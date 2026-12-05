@@ -161,31 +161,38 @@ function openModal(root, name, origin) {
   fill(root, name);
   root._modal = { name, origin: origin || null };
   m.hidden = false; scrim.hidden = false;
+  m.classList.remove('closing');
   m.style.transition = 'none'; m.style.transform = ''; m.style.opacity = '';
   requestAnimationFrame(() => scrim.classList.add('on'));
   const dur = ms(root, '--morph');
   if (!origin || !dur || !origin.isConnected) { focusFirst(m); return; }
   const a = origin.getBoundingClientRect(), b = m.getBoundingClientRect();
-  m.classList.add('morphing');   // 버튼 사각형에서 출발: 속 내용은 다 펼친 뒤 보인다
+  m.classList.add('morphing');   // 버튼 위에서 커진다. 글자는 창이 다 펼친 뒤 들어온다
   m.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`;
   m.getBoundingClientRect();
   m.style.transition = `transform ${dur}ms var(--ease)`;
   m.style.transform = '';
-  const done = () => { m.classList.remove('morphing'); focusFirst(m); };
-  m.addEventListener('transitionend', done, { once: true });
+  const done = (e) => {
+    if (e && e.target === m && e.propertyName !== 'transform') return;
+    m.removeEventListener('transitionend', done);
+    if (!m.classList.contains('morphing')) return;
+    m.classList.remove('morphing');
+    focusFirst(m);
+  };
+  m.addEventListener('transitionend', done);
   setTimeout(() => m.classList.contains('morphing') && done(), dur + 80);
 }
 
 function hideModal(root) {
   const m = $(root, '.modal'), scrim = $(root, '.scrim');
   m.hidden = true; scrim.hidden = true;
-  m.classList.remove('morphing'); m.style.transition = 'none'; m.style.transform = ''; m.style.opacity = '';
+  m.classList.remove('morphing', 'closing'); m.style.transition = 'none'; m.style.transform = ''; m.style.opacity = '';
   $(root, '.m-body').replaceChildren();
   root._modal = null;
 }
 
 function closeModal(root) {
-  // (X)·흐린 배경: 원래 버튼 자리로 줄어들며 닫힌다
+  // (X)·흐린 배경: 줄어들며 흐려져, 그 아래 버튼 글자가 드러난다
   const mod = root._modal;
   if (!mod || root._busy != null) return;
   const m = $(root, '.modal'), scrim = $(root, '.scrim');
@@ -195,8 +202,10 @@ function closeModal(root) {
     hideModal(root); if (o && o.isConnected) o.focus({ preventScroll: true }); return;
   }
   const a = o.getBoundingClientRect(), b = m.getBoundingClientRect();
-  m.classList.add('morphing');
-  m.style.transition = `transform ${dur}ms var(--ease)`;
+  m.classList.add('morphing', 'closing');
+  const fade = Math.round(dur * 0.72), hold = dur - fade;
+  m.style.transition = `transform ${dur}ms var(--ease), opacity ${fade}ms var(--ease) ${hold}ms`;
+  m.style.opacity = '0';
   m.style.transform = `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})`;
   setTimeout(() => { hideModal(root); o.focus({ preventScroll: true }); }, dur);
 }
@@ -211,6 +220,87 @@ function collapseModal(root) {
   m.style.transition = `transform ${dur}ms cubic-bezier(0.4, 0, 1, 1), opacity ${dur}ms ease-in`;
   m.style.transform = 'scale(0.92)'; m.style.opacity = '0';
   setTimeout(() => { if (!root._modal) hideModal(root); }, dur);
+}
+
+function closeAcct(root) {
+  const panel = $(root, '.acct');
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  const name = $(root, '.who-name');
+  if (name) name.setAttribute('aria-expanded', 'false');
+}
+
+function openAcct(root) {
+  const panel = $(root, '.acct');
+  if (!panel) return;
+  panel.hidden = false;
+  $(root, '.who-name').setAttribute('aria-expanded', 'true');
+  const cur = panel.querySelector('input[name=cur]');
+  if (cur) cur.focus();
+}
+
+function toggleAcct(root) {
+  const u = root._data && root._data.user;
+  if (!u || u.guest) return;
+  const panel = $(root, '.acct');
+  if (!panel) return;
+  if (!panel.hidden) { closeAcct(root); return; }
+  $(root, '.acct-ok').textContent = '';
+  $(root, '.acct-pw-err').textContent = '';
+  $(root, '.acct-del-err').textContent = '';
+  openAcct(root);
+}
+
+function submitPassword(root, e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const cur = form.elements.namedItem('cur'), next = form.elements.namedItem('next');
+  const err = $(root, '.acct-pw-err');
+  if (!cur.value || !next.value) { err.textContent = '현재 비밀번호와 새 비밀번호를 입력하세요.'; cur.value ? next.focus() : cur.focus(); return; }
+  if (next.value.length < 8) { err.textContent = '새 비밀번호는 8자 이상이어야 합니다.'; next.focus(); return; }
+  err.textContent = '';
+  const ev = { type: 'password', cur: cur.value, next: next.value };
+  cur.value = ''; next.value = '';
+  send(root, ev, form.querySelector('button[type=submit]'));
+}
+
+function submitDelete(root, e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const pw = form.elements.namedItem('pw');
+  const err = $(root, '.acct-del-err');
+  if (!pw.value) { err.textContent = '비밀번호를 입력하세요.'; pw.focus(); return; }
+  err.textContent = '';
+  const ev = { type: 'delete_account', pw: pw.value };
+  pw.value = '';
+  send(root, ev, form.querySelector('button[type=submit]'));
+}
+
+function applyAcct(root, data) {
+  const u = data.user;
+  const name = $(root, '.who-name');
+  name.hidden = !u;
+  name.disabled = !u || !!u.guest;
+  name.textContent = u ? (u.guest ? '게스트' : `${u.name}님`) : '';
+  const note = !u || u.guest ? null : data.acct;
+  if (!note) return;
+  $(root, '.acct-ok').textContent = note.ok || '';
+  $(root, '.acct-pw-err').textContent = note.error && !note.delete ? note.error : '';
+  $(root, '.acct-del-err').textContent = note.error && note.delete ? note.error : '';
+  const panel = $(root, '.acct');
+  panel.hidden = false;
+  name.setAttribute('aria-expanded', 'true');
+  if (note.delete) {
+    const form = $(root, '.acct-del-form');
+    form.hidden = false;
+    form.elements.namedItem('pw').focus();
+  } else if (note.ok) {
+    const form = $(root, '.acct-pw');
+    form.elements.namedItem('cur').value = '';
+    form.elements.namedItem('next').value = '';
+  } else {
+    $(root, '.acct-pw').elements.namedItem('cur').focus();
+  }
 }
 
 function setError(root, text) {
@@ -465,6 +555,54 @@ function resetBlueprint(root) {
   applyGridOffset(root, 0);
 }
 
+function flyBarFromC2(root) {
+  // 용도 선택(C2)의 맨 위 막대가 작업 화면 막대 자리로 옮겨 앉는다.
+  if (reduce()) return;
+  const bar = $(root, '.bar');
+  if (!bar) return;
+  if (root._barFly) {
+    clearTimeout(root._barFly.timer);
+    root._barFly.cleanup();
+  }
+  const dest = bar.getBoundingClientRect();
+  const radius = getComputedStyle(bar).borderRadius || '14px';
+  const raw = getComputedStyle(root).getPropertyValue('--morph').trim();
+  const n = parseFloat(raw);
+  const dur = Number.isFinite(n) ? (raw.endsWith('s') && !raw.endsWith('ms') ? n * 1000 : n) : 320;
+  const spacer = document.createElement('div');
+  spacer.setAttribute('aria-hidden', 'true');
+  spacer.style.height = dest.height + 'px';
+  bar.after(spacer);
+  bar.classList.add('bar-flying');
+  bar.style.transition = 'none';
+  bar.style.top = '0px';
+  bar.style.left = '0px';
+  bar.style.width = window.innerWidth + 'px';
+  bar.style.height = '64px';
+  bar.style.borderRadius = '0px';
+  const cleanup = () => {
+    bar.classList.remove('bar-flying');
+    bar.style.transition = '';
+    bar.style.top = '';
+    bar.style.left = '';
+    bar.style.width = '';
+    bar.style.height = '';
+    bar.style.borderRadius = '';
+    spacer.remove();
+    if (root._barFly && root._barFly.cleanup === cleanup) root._barFly = null;
+  };
+  void bar.offsetWidth;
+  requestAnimationFrame(() => {
+    bar.style.transition = `top ${dur}ms var(--ease), left ${dur}ms var(--ease), width ${dur}ms var(--ease), height ${dur}ms var(--ease), border-radius ${dur}ms var(--ease)`;
+    bar.style.top = dest.top + 'px';
+    bar.style.left = dest.left + 'px';
+    bar.style.width = dest.width + 'px';
+    bar.style.height = dest.height + 'px';
+    bar.style.borderRadius = radius;
+  });
+  root._barFly = { timer: setTimeout(cleanup, dur + 80), cleanup };
+}
+
 // ── 한 번만: 고정 요소 이벤트 ───────────────────────────────
 function mountOnce(root) {
   if (root._mounted) return;
@@ -476,6 +614,22 @@ function mountOnce(root) {
   $(root, '.scrim').addEventListener('click', () => (root._modal ? closeModal(root) : closeSheet(root)));
   $(root, '.brand').addEventListener('click', () => { if (root._stage === 'header') send(root, { type: 'home' }); });
   $(root, '.who-act').addEventListener('click', (e) => send(root, { type: e.currentTarget.dataset.act }, e.currentTarget));
+  $(root, '.who-name').addEventListener('click', () => toggleAcct(root));
+  $(root, '.acct-del').addEventListener('click', () => { $(root, '.acct-del-form').hidden = false; });
+  $(root, '.acct-pw').addEventListener('submit', (e) => submitPassword(root, e));
+  $(root, '.acct-del-form').addEventListener('submit', (e) => submitDelete(root, e));
+  if (!window.__ehsAcctOut) {
+    window.__ehsAcctOut = true;
+    document.addEventListener('pointerdown', (e) => {
+      const r = window.__ehsBpRoot;
+      if (!r) return;
+      const panel = $(r, '.acct');
+      if (!panel || panel.hidden) return;
+      const path = e.composedPath();
+      if (path.includes(panel) || path.includes($(r, '.who-name'))) return;
+      closeAcct(r);
+    });
+  }
   root.querySelectorAll('.s1 [data-act]').forEach((b) => b.addEventListener('click', () => send(root, { type: b.dataset.act }, b)));
   $(root, '.s1-bar').addEventListener('click', () => {
     const s = $(root, '.s1');
@@ -491,6 +645,8 @@ function mountOnce(root) {
     if (e.key === 'Escape') {
       const c = root.querySelector('.row.confirming');
       if (c) { unconfirm(c); return; }
+      const panel = $(root, '.acct');
+      if (panel && !panel.hidden) { closeAcct(root); return; }
       if (root._modal) closeModal(root); else if (root._sheet) closeSheet(root);
       return;
     }
@@ -565,17 +721,23 @@ export default function (component) {
   if (root._bp) applyGridOffset(root, root._bp.currentY);
 
   const u = data.user;
-  $(root, '.who-name').textContent = u ? (u.guest ? '게스트' : `${u.name}님`) : '';
+  applyAcct(root, data);
   const act = $(root, '.who-act');
   act.textContent = u && u.guest ? '로그인' : '로그아웃';
   act.dataset.act = u && u.guest ? 'to_login' : 'logout';
 
   if (prev && prev !== data.stage) {
+    closeAcct(root);
     closeSheet(root, true);
     if (root._modal) collapseModal(root);
     else { $(root, '.scrim').classList.remove('on'); $(root, '.scrim').hidden = true; }
     if (prev === 'C1' && data.stage === 'C2') startBlueprintLeave(root);
     else if (data.stage === 'C1') resetBlueprint(root);
+  }
+  if (data.arrive) {
+    if (!root._arrivePlayed) { root._arrivePlayed = true; flyBarFromC2(root); }
+  } else {
+    root._arrivePlayed = false;
   }
   if (data.stage === 'C2') renderSheet(root, data);
 

@@ -53,7 +53,7 @@ def test_wheel_picker_and_step_roundtrip(app_server, page: Page, monkeypatch):
     page.keyboard.press("Escape")
     page.get_by_role("button", name="후보 건물 찾기").click(timeout=WAIT)
     page.get_by_role("button", name="건축물대장 조회", exact=True).click(timeout=WAIT)
-    expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)  # 저장된 대장 → API 0회
+    expect(page.get_by_text("총 건물 수")).to_be_visible(timeout=WAIT)  # 저장된 대장 조회가 끝나면 건수가 나온다
 
     step(page, "3 안내문")
     expect(page.get_by_label("번호로 고르기")).to_be_visible(timeout=WAIT)

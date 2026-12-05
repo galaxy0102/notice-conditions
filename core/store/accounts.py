@@ -131,6 +131,28 @@ def record_consents(account_id: int, keys: list[str]) -> None:
         _insert_consents(conn, account_id, keys)
 
 
+def change_password(account_id: int, current: str, new: str) -> None:
+    """지금 비밀번호가 맞을 때만 해시를 바꾼다. 비밀번호 원문은 저장하지 않는다."""
+    if len(new or "") < MIN_PASSWORD:
+        raise AccountError(f"비밀번호는 {MIN_PASSWORD}자 이상이어야 합니다.")
+    if (new or "") == (current or ""):
+        raise AccountError("새 비밀번호가 현재 비밀번호와 같습니다.")
+    with db.connect() as conn:
+        r = conn.execute("SELECT password_hash FROM accounts WHERE id = ? AND disabled = 0", (account_id,)).fetchone()
+        if r is None or not verify_password(current or "", r["password_hash"]):
+            raise AccountError("현재 비밀번호가 맞지 않습니다.")
+        conn.execute("UPDATE accounts SET password_hash = ? WHERE id = ?", (hash_password(new), account_id))
+
+
+def delete_account(account_id: int, password: str) -> None:
+    """비밀번호가 맞으면 이 계정과 딸린 저장(ON DELETE CASCADE)을 지운다."""
+    with db.connect() as conn:
+        r = conn.execute("SELECT password_hash FROM accounts WHERE id = ? AND disabled = 0", (account_id,)).fetchone()
+        if r is None or not verify_password(password or "", r["password_hash"]):
+            raise AccountError("비밀번호가 맞지 않습니다.")
+        conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+
+
 def bootstrap_from_env() -> Account | None:
     """APP_ID/APP_PASSWORD(예전 단일 로그인)를 계정 하나로 옮긴다. 이미 있으면 None. 동의는 첫 로그인 때 받는다."""
     load_dotenv(db.ROOT / ".env")

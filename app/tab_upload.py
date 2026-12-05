@@ -48,7 +48,7 @@ def upload_box(prefix: str = "work") -> None:
     if stt.is_mock:
         st.caption("지금은 샘플 모드라 파일을 외부로 보내지 않고 샘플 결과만 씁니다.")
     else:
-        st.caption(f"'공고문에서 조건 추출'을 누르면 올린 파일이 {stt.label}(으)로 전송됩니다.")
+        st.caption("'공고문에서 조건 추출'을 누르면 올린 파일에서 조건을 추출합니다.")
     files = st.file_uploader(
         "공고 파일", type=[e.lstrip(".") for e in ACCEPTED], accept_multiple_files=True,
         key=f"{prefix}-upload", label_visibility="collapsed",

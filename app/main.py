@@ -82,11 +82,20 @@ def work() -> None:
         ss["screen"] = "region"
     section = ss["screen"]
 
+    def _back() -> None:
+        screen = st.session_state.get("screen")
+        if screen == "letters":
+            st.session_state["screen"] = "region"
+        elif screen == "report":
+            st.session_state["screen"] = st.session_state.get("report_from", "region")
+        else:
+            st.session_state["stage"] = "home"
+
     motion.step_bar(section, steps=motion.STEPS_UPLOAD if ss.get(home.MODE_KEY) == "upload" else motion.STEPS, nav={
         1: lambda: ss.update(stage="home"),
         2: lambda: ss.update(screen="region"),
         3: lambda: ss.update(screen="letters"),
-    })
+    }, on_back=_back)
     with motion.view(section, scope="section"):  # 화면 사이를 옮기면 진행 방향으로 들어온다
         # 조건 칸은 '후보 건물'의 조회 범위 카드에만 그린다. 다른 화면은 거기서 고른 값을 그대로 쓴다
         ctx = candidates_view.render() if section == "region" else sidebar.render(show=False)

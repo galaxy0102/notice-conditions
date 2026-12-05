@@ -100,8 +100,14 @@ def render() -> None:
     st.subheader("내 건물 확인하기")
     bar = st.container()  # 단계 막대는 확인 결과가 정해진 뒤에 채운다
     res = address_card(CHECK, "g1addr", "주소")
+    def _back() -> None:
+        if ss.get(CHECK) is not None and not ss.get(f"{CHECK}-edit"):
+            ss[f"{CHECK}-edit"] = True  # 결과에서 주소 단계로
+        else:
+            ss["shared.mode"] = None
+
     with bar:
-        motion.step_bar(2 if res is not None else 1, steps=STEPS, of={1: 1, 2: 2}, scope="g1")
+        motion.step_bar(2 if res is not None else 1, steps=STEPS, of={1: 1, 2: 2}, scope="g1", on_back=_back)
     if res is None:
         ui.card("g1res", "예비 확인 결과", state="off")
         return

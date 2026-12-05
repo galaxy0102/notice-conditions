@@ -37,6 +37,7 @@ def test_exports_follow_basis():
 def test_ordinance_run_never_says_first_candidate(fakes):
     at = run_query(open_work())  # 종로구, 공고 없음 → 조례 기준
     assert metric(at, "소규모 노후 건축물") == "2"
+    assert all(m.label != "조례만 충족" for m in at.metric)  # 조례만으로 찾으면 그 숫자는 빼 둔다
     texts = [m.value for m in at.markdown] + [c.value for c in at.caption] + [x.label for x in at.metric]
     assert not any("1차 후보" in t for t in texts)
     at.button(key="step-3").click().run()

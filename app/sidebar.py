@@ -78,9 +78,14 @@ def render(show: bool) -> Ctx | None:
     if not reg.ready:
         return None
     panel = st.container(key="query-panel") if show else None  # 카드 안이라 테두리 없음
+    hide_notice = bool(st.session_state.get("seek_ordinance"))  # 앞 단계에서 조례만 골랐으면 공고 휠은 그리지 않는다
     if show:
-        dong_col, notice_col = panel.columns(2, gap="large")
-        reg = region_picker.render_dongs(dong_col, "work")
+        if hide_notice:
+            reg = region_picker.render_dongs(panel, "work")
+            notice_col = None
+        else:
+            dong_col, notice_col = panel.columns(2, gap="large")
+            reg = region_picker.render_dongs(dong_col, "work")
     sgg, sido, sgg_name = reg.sigungu_cd, reg.sido, reg.sigungu_name
 
     ss = st.session_state
@@ -111,7 +116,9 @@ def render(show: bool) -> Ctx | None:
         labels[draft.notice_id] = "추출 초안 · " + labels[draft.notice_id]
     order = [n.notice_id for n in pool] + [NO_NOTICE]  # 접수 시작일이 최신인 공고가 기본
     key = f"notice-{sgg}-{test_mode}"
-    if show:
+    if hide_notice:
+        chosen = NO_NOTICE
+    elif show:
         for b in bad:
             notice_col.warning(f"읽지 못한 공고 파일을 건너뜁니다: {b}")
         chosen = wheel_picker.wheel_select(notice_col, "공고", order, format_func=labels.get, key=key, font_size=".9rem")

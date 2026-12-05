@@ -71,6 +71,7 @@ def test_pin_address_is_plat_only():
     assert "외 1동" not in items[0]["address"] and "·" not in items[0]["address"]
     assert "InfoWindow" in naver_map.JS and "p.address" in naver_map.JS
     assert "title: p.address" in naver_map.JS
+    assert "root._focusTok" in naver_map.JS and "map.setZoom(18)" in naver_map.JS  # 고른 핀이 가운데 오도록 확대
 
 
 def test_unselected_pins_are_dim_when_a_selection_exists():

@@ -22,7 +22,7 @@ from core.store.terms import TERMS
 
 log = logging.getLogger(__name__)
 
-SEQ, ERROR, OPEN, FLASH = "shell.seq", "shell.error", "shell.open", "shell.flash"
+SEQ, ERROR, OPEN, FLASH, ACCT = "shell.seq", "shell.error", "shell.open", "shell.flash", "shell.acct"
 KEY = "entry-hub-shell"
 _DIR = Path(__file__).resolve().parent / "components" / "entry_hub_shell"
 CSS = (_DIR.parent / "tokens.css").read_text(encoding="utf-8") + (_DIR / "shell.css").read_text(encoding="utf-8")  # 토큰은 작업 화면과 공용
@@ -68,10 +68,14 @@ def _rows(aid: int) -> list[dict]:
 
 def props() -> dict:
     ss, acc, now = st.session_state, account.current(), stage()
+    prev = ss.get("shell.seen")
+    ss["shell.seen"] = now  # 직전 화면. C2에서 작업 화면으로 들어올 때만 막대 이동을 알린다
     pending = ss.get(account.PENDING_KEY)
     user = None if acc is None else {"name": "게스트" if acc.get("guest") else acc.get("login_id"), "guest": bool(acc.get("guest"))}
     return {
-        "stage": now, "seq": ss.get(SEQ, 0), "user": user, "error": ss.get(ERROR), "open": ss.get(OPEN), "flash": ss.get(FLASH),
+        "stage": now, "arrive": prev == "C2" and now == "header",
+        "seq": ss.get(SEQ, 0), "user": user, "error": ss.get(ERROR), "open": ss.get(OPEN), "flash": ss.get(FLASH),
+        "acct": ss.get(ACCT),
         "consent": {"login_id": pending["login_id"], "terms": _terms(pending["missing"])} if pending else None,
         "terms": _terms(TERMS),
         "saved": _rows(acc["account_id"]) if now == "C2" and account.is_member() else None,
@@ -144,6 +148,28 @@ def _work(ev: dict) -> saved.SavedWork | None:
     return next((w for w in saved.list_works(account.current()["account_id"]) if w.id == wid), None)  # 이 계정 것만
 
 
+def _password(ev: dict) -> None:
+    if not account.is_member():
+        return
+    try:
+        accounts.change_password(account.current()["account_id"], str(ev.get("cur") or ""), str(ev.get("next") or ""))
+    except accounts.AccountError as e:
+        st.session_state[ACCT] = {"error": str(e)}
+        return
+    st.session_state[ACCT] = {"ok": "비밀번호를 바꿨습니다."}
+
+
+def _delete_account(ev: dict) -> None:
+    if not account.is_member():
+        return
+    try:
+        accounts.delete_account(account.current()["account_id"], str(ev.get("pw") or ""))
+    except accounts.AccountError as e:
+        st.session_state[ACCT] = {"error": str(e), "delete": True}
+        return
+    _clear()
+
+
 def _delete(ev: dict) -> None:
     w = _work(ev)
     if w is not None:
@@ -174,6 +200,7 @@ HANDLERS = {
     "home": lambda ev: st.session_state.update({state.MODE: None}),
     "manage": lambda ev: account.is_member() and st.session_state.update({state.MODE: "saved"}),
     "route": _route, "delete": _delete, "open": _open,
+    "password": _password, "delete_account": _delete_account,
 }
 
 
@@ -183,7 +210,7 @@ def handle(ev) -> None:
     if not isinstance(ev, dict) or ev.get("seq") != ss.get(SEQ, 0) or ev.get("type") not in HANDLERS:
         return
     ss[SEQ] = ss.get(SEQ, 0) + 1
-    for k in (ERROR, OPEN, FLASH):
+    for k in (ERROR, OPEN, FLASH, ACCT):
         ss.pop(k, None)
     if ev["type"] != "consent":  # 동의 단계를 닫고 다른 일을 하면 그 단계는 끝난 것(남으면 다른 모달을 동의 창으로 바꾼다)
         ss.pop(account.PENDING_KEY, None)
@@ -197,4 +224,6 @@ def render() -> str:
     if ev:
         handle(ev)
         st.rerun()
+    ss = st.session_state
+    ss.pop(ACCT, None)  # 계정 창 안내 문구는 한 번만 보낸다
     return stage()

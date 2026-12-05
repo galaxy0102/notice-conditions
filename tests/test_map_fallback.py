@@ -114,6 +114,18 @@ def test_selection_bbox_covers_every_chosen_pin():
     assert map_view.selection_bbox(mapped, {"b"}) is None  # 핀 하나는 그 핀으로 확대한다
 
 
+def test_list_pick_zooms_to_that_pin_not_the_whole_selection():
+    mapped = pd.DataFrame({
+        "parcel_key": ["a", "b"], "lat": [37.50, 37.70], "lng": [126.90, 127.20], "geo_status": ["OK", "OK"],
+    })
+    wide = [[37.4, 126.8], [37.8, 127.3]]
+    focus, box = map_view._camera({"a", "b"}, "b", 1, mapped, wide)
+    assert focus == "b"
+    assert box[0][0] > 37.60 and box[1][0] < 37.80  # b 핀 근처. a까지 벌리지 않는다
+    many, fit = map_view._camera({"a", "b"}, None, 0, mapped, wide)
+    assert many is None and fit[0][0] <= 37.50 and fit[1][0] >= 37.70
+
+
 def test_leaflet_picked_pin_is_bigger():
     small, big = map_view.pin_icon("CANDIDATE", "x"), map_view.pin_icon("CANDIDATE", "x", big=True)
     assert small.options["icon_size"][0] < big.options["icon_size"][0]

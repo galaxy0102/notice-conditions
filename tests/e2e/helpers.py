@@ -190,7 +190,7 @@ def run_judgement(page: Page) -> None:
     """처음 화면(조례 기준)에서 후보 건물 찾기 → 건축물대장 조회(저장된 대장이라 API 0회)."""
     page.get_by_role("button", name="후보 건물 찾기").click(timeout=WAIT)
     page.get_by_role("button", name="건축물대장 조회", exact=True).click(timeout=WAIT)
-    expect(page.get_by_text("건축물대장 조회 0회")).to_be_visible(timeout=WAIT)
+    expect(page.get_by_text("총 건물 수")).to_be_visible(timeout=WAIT)
     settle(page)
 
 

@@ -33,5 +33,7 @@ def render() -> None:
             support.render()
         else:
             res, notice, sources = result.from_payload(st.session_state[LOADED])
+            st.button("뒤로", key="step-back-loaded", icon=":material/arrow_back:", type="tertiary",
+                      on_click=lambda: st.session_state.update({"shared.mode": None}))
             st.subheader("저장한 확인 결과")
             result.render(res, notice, sources, key="g-loaded")

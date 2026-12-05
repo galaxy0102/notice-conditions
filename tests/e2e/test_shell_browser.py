@@ -194,26 +194,19 @@ def test_phone_width_fits_c1_and_signup_modal(app_server, page: Page):
     expect(modal(page).get_by_role("button", name="계정 등록")).to_be_in_viewport()  # 제출 버튼은 늘 보인다
 
 
-def test_c1_blueprint_grid_scroll_and_contrast(app_server, page: Page):
-    """① C1 스크롤 시 3D 격자 transform 갱신, ③ 라이트 배경 위 타이틀·버튼 대비(WCAG AA >= 4.5) 검증."""
+def test_c1_fills_viewport_without_empty_scroll_and_contrast(app_server, page: Page):
+    """첫 화면은 뷰포트를 채우고 아래 빈 스크롤이 없다. 라이트 배경 위 타이틀·버튼 대비(WCAG AA >= 4.5)."""
     url, _ = app_server
     page.goto(url)
     root = page.locator(".ehs")
     c1 = page.locator(".ehs .c1")
     expect(c1).to_be_visible(timeout=WAIT)
-
-    grid = page.locator(".ehs .bp-grid")
     expect(page.locator(".ehs .bp-bg")).to_be_visible()
-    before_tf = grid.evaluate("g => g.style.transform")
+    expect(page.locator(".ehs .bp-scroll-hint")).to_have_count(0)
 
     scroll_h = root.evaluate("r => r.scrollHeight")
-    vp_h = page.viewport_size["height"]
-    assert scroll_h >= vp_h * 1.75  # 180vh 이상 스크롤 영역 확보
-
-    root.evaluate("r => { r.scrollTop = 420; r.dispatchEvent(new Event('scroll')); }")
-    page.wait_for_timeout(350)
-    after_tf = grid.evaluate("g => g.style.transform")
-    assert after_tf != before_tf and "translate3d(0px," in after_tf or "translate3d(0," in after_tf
+    client_h = root.evaluate("r => r.clientHeight")
+    assert scroll_h <= client_h + 2  # 아래로 빈 화면이 없다
 
     ratios = root.evaluate("""r => {
       const parseRgb = (s) => {

@@ -96,7 +96,35 @@ html { accent-color: var(--accent); }
 [data-testid="stExpander"] details { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 [class*="st-key-card-"] [data-testid="stExpander"] details { background: transparent; }
 [data-testid="stExpander"] summary p { font-weight: 600; }
-[data-testid="stDataFrame"], [data-testid="stTable"] { border-radius: var(--r); overflow: hidden; }
+/* 표 테두리는 바깥 하나만. 안쪽이 더 작은 반지름으로 다시 자르면 모서리가 잘려 보인다. */
+[data-testid="stDataFrame"], [data-testid="stTable"], .stTable {
+  border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface);
+}
+[data-testid="stDataFrame"] [class*="GlideDataEditor"],
+[data-testid="stTable"] > div, .stTable > div {
+  border: 0 !important; border-radius: inherit !important; overflow: hidden;
+}
+.stTable table { border-collapse: separate; border-spacing: 0; width: 100%; }
+.stTable th, .stTable td { border-color: var(--line); }
+.stTable tr:first-child th:first-child, .stTable tr:first-child td:first-child { border-top-left-radius: var(--r); }
+.stTable tr:first-child th:last-child, .stTable tr:first-child td:last-child { border-top-right-radius: var(--r); }
+.stTable tr:last-child td:first-child { border-bottom-left-radius: var(--r); }
+.stTable tr:last-child td:last-child { border-bottom-right-radius: var(--r); }
+.cmp-wrap { margin-top: 8px; }
+.cmp-title { margin: 0 0 8px; font-weight: 700; }
+.cmp-table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface);
+}
+.cmp-table th, .cmp-table td {
+  padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top;
+  line-height: 1.45; white-space: normal; overflow-wrap: anywhere;
+}
+.cmp-table th { font-size: 13px; color: var(--ink-2); background: var(--bg); }
+.cmp-table tr:last-child td { border-bottom: 0; }
+.cmp-table .cmp-pass { background: var(--st-ok-soft); color: var(--st-ok); font-weight: 700; }
+.cmp-table .cmp-fail { background: var(--danger-soft); color: var(--danger); font-weight: 700; }
+.cmp-table .cmp-check { background: var(--st-check-soft); color: var(--st-check-ink); font-weight: 700; }
 [data-testid="stMetric"] { padding: 2px 0; }
 [data-testid="stMetricLabel"] p { font-size: 13px; color: var(--ink-2); font-weight: 600; }
 [data-testid="stMetricValue"] { font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
@@ -217,6 +245,16 @@ html { accent-color: var(--accent); }
 /* 미리 볼 건물 순번: 증감 버튼은 두지 않는다 */
 [class*="st-key-preview-"] [data-testid="stNumberInputStepDown"],
 [class*="st-key-preview-"] [data-testid="stNumberInputStepUp"] { display: none; }
+/* 선택한 건물: 사유·현장 확인 */
+.pick-note {
+  margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
+}
+.pick-k { margin: 0 0 6px; font-size: 13px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink-2); }
+.pick-v { margin: 0; line-height: 1.55; }
+.pick-sub { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
+.pick-note ul { margin: 0; padding-left: 1.15em; }
+.pick-note li { line-height: 1.5; }
+.pick-note li + li { margin-top: 4px; }
 /* 안내문 미리보기 틀 */
 [class*="st-key-letter-preview-"] {
   margin-top: 8px; padding: 12px 14px 4px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg);
@@ -317,7 +355,7 @@ html { accent-color: var(--accent); }
 /* ── 단계 막대: 지난 단계·지금 단계(파랑 옅은 바탕)·갈 수 없는 단계 ───────── */
 [class*="st-key-stepnav-"] { align-items: center; gap: 6px 8px !important; margin: 6px 0 10px; }
 [class*="st-key-stepnav-"] [class*="st-key-step-"] { width: auto !important; flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
-[class*="st-key-stepnav-"] [class*="st-key-step-"]:not([class*="st-key-step-1"])::before { content: ""; width: 20px; height: 1px; background: var(--line-strong); }
+[class*="st-key-stepnav-"] [class*="st-key-step-"]:not([class*="st-key-step-1"]):not([class*="st-key-step-back"])::before { content: ""; width: 20px; height: 1px; background: var(--line-strong); }
 [class*="st-key-stepnav-"] button { border-radius: 999px !important; min-height: 0 !important; padding: 5px 14px !important;
   background: transparent !important; border: 1px solid transparent !important; color: var(--ink) !important; }
 [class*="st-key-stepnav-"] button p { font-size: 15px; font-weight: 600; }

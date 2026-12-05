@@ -30,6 +30,7 @@ def select_buildings(sgg: str, notice_id: str | None = None, dongs: list[str] | 
     region_picker.select(sgg, dongs=dongs)
     if notice_id:
         st.session_state["pending_notice"] = ([sgg], notice_id)
+    st.session_state["seek_ordinance"] = not notice_id
     st.session_state.update({state.MODE: "work", "stage": "work", "screen": screen})
 
 
@@ -94,7 +95,8 @@ def _start(ready: bool, ready_msg: str, wait_msg: str, pending: bool = False, or
     if row.button("후보 건물 찾기", type="primary", disabled=pending or not ready, key="home-start"):
         if ordinance_sgg:
             st.session_state.pop("pending_notice", None)
-            st.session_state[f"notice-{ordinance_sgg}-False"] = sidebar.NO_NOTICE  # 작업 화면 '공고' 휠 = 공고 없이 조례 기준
+            st.session_state[f"notice-{ordinance_sgg}-False"] = sidebar.NO_NOTICE  # 작업 화면은 공고 없이 조례 기준
+            st.session_state["seek_ordinance"] = True
         _go("region")
     row.caption(REVIEW_FIRST if pending else ready_msg if ready else wait_msg)
 
@@ -193,7 +195,7 @@ def _upload_panel() -> None:
     if n is None or ss.get(UPLOAD_EDIT) == n.notice_id:
         editing = n is not None  # 이미 고른 공고를 바꾸려고 다시 연 경우. 화살표로 다시 접는다
         with ui.card("w1file", "공고 올리기", chevron=editing, on_fold=_fold_upload if editing else None):
-            st.caption("HWP·HWPX·PDF·DOCX·XLSX·이미지를 올리면 여러 파일도 한 공고로 묶어 조건을 뽑습니다.")
+            st.caption("HWP·HWPX·PDF·DOCX·XLSX·이미지를 올리면 여러 파일도 한 공고로 묶어 조건을 추출합니다.")
             tab_upload.upload_box("home")
             _saved_picker()
             if n is None:
@@ -214,6 +216,7 @@ def _upload_panel() -> None:
             st.markdown('<p class="next-hint">다음 단계 <b>2 후보 건물</b> · 읍·면·동을 고르고 건축물대장을 조회합니다</p>',
                         unsafe_allow_html=True)
             if st.button("후보 건물로", type="primary", key="home-to-work", icon=":material/arrow_forward:", icon_position="right"):
+                st.session_state["seek_ordinance"] = False
                 _go("region")
 
 
@@ -227,7 +230,8 @@ def render() -> None:
            3: lambda: ss.update(stage="work", screen="letters")} if ss.get("visited_work") else None
     title = "조례상 소규모 노후건축물 찾기" if mode == "upload" and ss.get("home-ordinance-open") else TITLES[mode]
     st.subheader(title)  # 제목 → 단계 막대: 작업 화면(지역 제목 → 막대)과 막대 자리가 같다
-    motion.step_bar("home", nav=nav, steps=motion.STEPS_UPLOAD if mode == "upload" else motion.STEPS)
+    motion.step_bar("home", nav=nav, steps=motion.STEPS_UPLOAD if mode == "upload" else motion.STEPS,
+                    on_back=lambda: st.session_state.update({state.MODE: None}))
     if mode == "region":
         _region_panel()
     elif mode == "upload":

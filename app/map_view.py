@@ -98,13 +98,9 @@ def render(ctx: Ctx, res: RegionResult | None) -> None:
         items = naver_map.parcel_items(mapped, sgg, ctx.basis, picks, hi or None) if not mapped.empty else []
         box = view_bbox(emd=emd, queried_emd=queried_emd, mapped=mapped,
                         zoom_to=st.session_state.get("map_zoom_to"), sigungu=sig)
-        zoom_to = st.session_state.get("map_focus")
-        if len(hi) >= 2:
-            box = selection_bbox(mapped, hi) or box  # 고른 핀이 모두 들어오게
-            zoom_to = None
-        elif len(hi) == 1:
-            zoom_to = next(iter(hi))
-        kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=zoom_to, bbox=box,
+        zoom_to, box = _camera(hi, st.session_state.get("map_focus"), st.session_state.get("map_zoom_seq") or 0, mapped, box)
+        kw = dict(sigungu=sig, emd=emd, emd_style=emd_style, parcels=items, focus=zoom_to,
+                  zoom_seq=st.session_state.get("map_zoom_seq") or 0, bbox=box,
                   basis=ctx.basis, map_id=sgg, height=MAP_HEIGHT)
         if naver_map.available():
             names = {f["properties"]["emd_cd"]: f["properties"].get("full_nm", "") for f in emd["features"]}
@@ -322,7 +318,7 @@ def leaflet_map(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels
 
 
 def render_leaflet(*, sigungu: dict, emd: dict, emd_style: dict[str, dict], parcels: list[dict], focus: str | None,
-                   bbox: list | None, basis: str, map_id: str, height: int = MAP_HEIGHT) -> MapEvent:
+                   bbox: list | None, basis: str, map_id: str, height: int = MAP_HEIGHT, zoom_seq: int = 0) -> MapEvent:
     """네이버 지도와 같은 입력·출력(MapEvent). st_folium은 마지막 클릭을 계속 돌려주므로 바뀐 것만 알린다."""
     m = leaflet_map(sigungu=sigungu, emd=emd, emd_style=emd_style, parcels=parcels, bbox=bbox, basis=basis)
     hit = next((p for p in parcels if p["key"] == focus), None) if focus else None
@@ -398,6 +394,20 @@ def highlight_parcels(mapped: pd.DataFrame, picks: set | None, focus: str | None
     if focus:
         keys.add(str(focus))
     return keys
+
+
+def _camera(hi: set[str], focus: str | None, zoom_seq: int, mapped: pd.DataFrame, box):
+    """목록에서 방금 고른 건물이 있으면 그 핀으로 확대한다. 한꺼번에 여러 건이면 그 핀이 모두 들어오게."""
+    if zoom_seq and focus:
+        sub = mapped
+        if mapped is not None and not getattr(mapped, "empty", True) and "parcel_key" in mapped.columns:
+            sub = mapped[mapped["parcel_key"].astype(str) == str(focus)]
+        return str(focus), _pin_bbox(sub) or box
+    if len(hi) >= 2:
+        return None, selection_bbox(mapped, hi) or box
+    if len(hi) == 1:
+        return next(iter(hi)), box
+    return (str(focus) if focus else None), box
 
 
 def selection_bbox(mapped: pd.DataFrame, keys: set[str]) -> list[list[float]] | None:

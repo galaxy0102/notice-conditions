@@ -63,6 +63,21 @@ def test_save_building_list_sits_under_the_map_panel(fakes, member):  # noqa: F8
     assert all(b.key != "cand-list-save" for b in at.button)
 
 
+def test_comparison_table_drops_notice_columns_and_colors_results():
+    from app.tab_region import _comparison_table
+
+    only = _comparison_table(
+        ["경과연수"], {}, {"경과연수": {"기준": "30년", "대장값": "40", "결과": "PASS"}},
+    )
+    assert "공고 기준" not in only and "조례 결과" in only and "cmp-pass" in only
+    both = _comparison_table(
+        ["경과연수"],
+        {"경과연수": {"기준": "30년", "결과": "FAIL"}},
+        {"경과연수": {"기준": "30년", "결과": "UNKNOWN"}},
+    )
+    assert "공고 기준" in both and "cmp-fail" in both and "cmp-check" in both
+
+
 def test_pick_shows_wrapping_comparison_table(fakes):  # noqa: F811
     at = run_query(open_work())
     df, _ = building_api.to_dataframe(fake_items("10100"))
@@ -71,8 +86,9 @@ def test_pick_shows_wrapping_comparison_table(fakes):  # noqa: F811
     assert not at.exception
     assert not any(e.label == "선택한 건물" for e in at.expander)  # 표 안이 아니라 지도 아래 패널
     assert any("선택한 건물" in h.value for h in at.subheader)
-    # '조건별 비교'는 줄바꿈되는 st.table(st.dataframe은 칸 너비에서 글자가 잘린다)
-    assert any("조건" in t.value.columns for t in at.table)
+    # 조건별 비교는 줄바꿈되는 표다. 결과 칸은 충족·미충족·확인 필요 색 클래스를 가진다.
+    cmp = next(m.value for m in at.markdown if 'class="cmp-title"' in m.value)
+    assert "조례 기준" in cmp and any(c in cmp for c in ("cmp-pass", "cmp-fail", "cmp-check"))
 
 
 def test_picked_building_tab_folds_and_steps_through_selection(fakes):  # noqa: F811

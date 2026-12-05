@@ -185,3 +185,24 @@ def test_guest_cannot_open_or_delete(member):  # noqa: F811
     gid = saved.save_general(member["account_id"], "11110", "결과", {})
     at = send({"type": "guest"}, {"type": "delete", "id": gid}, {"type": "open", "id": gid, "action": "load"})
     assert [w.id for w in saved.list_works(member["account_id"])] == [gid] and ss(at, "shared.mode") is None
+
+
+def test_member_changes_password_and_deletes_account(member):  # noqa: F811
+    at = send({"type": "password", "cur": "wrong", "next": "newpass99"}, state={"account": member})
+    assert ss(at, "_props")["acct"]["error"] == "현재 비밀번호가 맞지 않습니다."
+    at = send({"type": "password", "cur": "pw123456", "next": "newpass99"}, state={"account": member})
+    assert ss(at, "_props")["acct"] == {"ok": "비밀번호를 바꿨습니다."}
+    assert accounts.authenticate("tester", "newpass99") is not None
+    blob = repr({k: at.session_state[k] for k in at.session_state})
+    assert "newpass99" not in blob and "pw123456" not in blob
+    at = send({"type": "delete_account", "pw": "nope"}, state={"account": member})
+    assert ss(at, "_props")["acct"]["delete"] is True and ss(at, "account")["login_id"] == "tester"
+    at = send({"type": "delete_account", "pw": "newpass99"}, state={"account": member})
+    assert ss(at, "account") is None and ss(at, "_props")["stage"] == "C1"
+    assert accounts.authenticate("tester", "newpass99") is None
+
+
+def test_guest_cannot_change_password(member):  # noqa: F811
+    at = send({"type": "guest"}, {"type": "password", "cur": "pw123456", "next": "newpass99"})
+    assert ss(at, "_props")["acct"] is None
+    assert accounts.authenticate("tester", "pw123456") is not None

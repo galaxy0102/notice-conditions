@@ -182,8 +182,15 @@ def render() -> None:
     cur = _cards(ss)
     _center(ss, cur)
     with bar:
+        def _back() -> None:
+            open_ = st.session_state.get(OPEN) or 1
+            if open_ <= 1:
+                st.session_state["shared.mode"] = None
+            else:
+                st.session_state[OPEN] = open_ - 1
+
         motion.step_bar(cur, nav={i: (lambda i=i: _go(i)) for i in range(1, 5)},
-                        steps=STEPS, of={i: i for i in range(1, 5)}, scope="g2")
+                        steps=STEPS, of={i: i for i in range(1, 5)}, scope="g2", on_back=_back)
 
 
 def _cards(ss) -> int:

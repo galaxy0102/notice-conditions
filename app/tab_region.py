@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 from datetime import date
 
 import pandas as pd
@@ -19,6 +20,52 @@ from core.export import ExportSummary, export_filename, result_table, to_csv_byt
 from core.pipeline import RegionResult, run_region
 
 STATUS_ORDER = ["CANDIDATE", "NEEDS_CHECK", "ORDINANCE_ONLY", "NOT_ELIGIBLE"]
+RESULT_KO = {"PASS": "충족", "FAIL": "미충족", "UNKNOWN": "확인 필요"}
+RESULT_CLASS = {"충족": "cmp-pass", "미충족": "cmp-fail", "확인 필요": "cmp-check"}
+
+
+def _ko(value) -> str:
+    """비교표에 그대로 나오는 엔진 코드만 한글로 바꾼다. 판정 값 자체는 건드리지 않는다."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    text = str(value).strip()
+    return RESULT_KO.get(text, REASON_TEXT.get(text, text))
+
+
+def _td(text: str, *, result: bool = False) -> str:
+    cls = RESULT_CLASS.get(text, "") if result and text else ""
+    attr = f' class="{cls}"' if cls else ""
+    return f"<td{attr}>{html.escape(text)}</td>"
+
+
+def _comparison_table(names: list, nd: dict, od: dict) -> str:
+    """조건별 비교. 공고가 없으면 공고 열을 빼고, 결과 칸은 충족·미충족·확인 필요에 따라 색을 입힌다."""
+    show_notice = bool(nd)
+    heads = ["조건"]
+    if show_notice:
+        heads.append("공고 기준")
+    heads.append("조례 기준")
+    heads.append("대장 값")
+    if show_notice:
+        heads.append("공고 결과")
+    heads.append("조례 결과")
+    body = []
+    for k in names:
+        ledger = (nd.get(k) or od.get(k) or {}).get("대장값", "")
+        cells = [_td(str(k))]
+        if show_notice:
+            cells.append(_td(_ko(nd.get(k, {}).get("기준", ""))))
+        cells.append(_td(_ko(od.get(k, {}).get("기준", ""))))
+        cells.append(_td(_ko(ledger)))
+        if show_notice:
+            cells.append(_td(_ko(nd.get(k, {}).get("결과", "")), result=True))
+        cells.append(_td(_ko(od.get(k, {}).get("결과", "")), result=True))
+        body.append("<tr>" + "".join(cells) + "</tr>")
+    head = "".join(f"<th>{html.escape(h)}</th>" for h in heads)
+    return (
+        '<div class="cmp-wrap"><p class="cmp-title">조건별 비교</p>'
+        f'<table class="cmp-table"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table></div>'
+    )
 
 
 def banners(ctx: Ctx) -> None:
@@ -93,13 +140,25 @@ def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") ->
         }
         st.table(pd.DataFrame({"항목": list(spec), "값": [str(v) for v in spec.values()]}), hide_index=True)
     with c2:
-        st.markdown(f"**사유** {row['reason_text']}")
-        if row["check_reasons"]:
-            st.markdown("**확인필요 사유**")
-            for c in row["check_reasons"]:
-                st.markdown(f"- {REASON_TEXT.get(c, c)}")
+        checks = [REASON_TEXT.get(c, c) for c in (row.get("check_reasons") or [])]
+        reason = str(row.get("reason_text") or "").strip()
+        if checks:
+            items = "".join(f"<li>{html.escape(t)}</li>" for t in checks)
+            st.markdown(
+                f'<div class="pick-note"><p class="pick-k">확인 필요 사유</p><ul>{items}</ul></div>',
+                unsafe_allow_html=True,
+            )
+        elif reason:
+            st.markdown(
+                f'<div class="pick-note"><p class="pick-k">사유</p><p class="pick-v">{html.escape(reason)}</p></div>',
+                unsafe_allow_html=True,
+            )
         if row["field_checklist"]:
-            st.markdown("**현장확인 체크리스트** (체크는 이 세션에만)")
+            st.markdown(
+                '<div class="pick-note"><p class="pick-k">현장 확인 항목</p>'
+                '<p class="pick-sub">이 화면에서만 체크됩니다.</p></div>',
+                unsafe_allow_html=True,
+            )
             for item in row["field_checklist"]:
                 key = f"{key_prefix}chk-{row['mgmBldrgstPk']}-{item}"
                 st.checkbox(item, key=key)
@@ -108,21 +167,8 @@ def detail_panel(row: pd.Series, compact: bool = False, key_prefix: str = "") ->
     nd = {d["조건"]: d for d in row["notice_detail"] or []}
     od = {d["조건"]: d for d in row["ordinance_detail"] or []}
     names = list(dict.fromkeys(list(nd) + list(od)))
-    comp = pd.DataFrame(
-        [
-            {
-                "조건": k,
-                "공고 기준": nd.get(k, {}).get("기준", ""),
-                "조례 기준": od.get(k, {}).get("기준", ""),
-                "대장 값": (nd.get(k) or od.get(k) or {}).get("대장값", ""),
-                "공고 결과": nd.get(k, {}).get("결과", ""),
-                "조례 결과": od.get(k, {}).get("결과", ""),
-            }
-            for k in names
-        ]
-    )
-    st.markdown("**조건별 비교**")
-    st.table(comp, hide_index=True)  # 줄바꿈되는 표: 좁은 오른쪽 칸에서도 글자가 잘리지 않게
+    if names:
+        st.markdown(_comparison_table(names, nd, od), unsafe_allow_html=True)
 
 
 def current_view(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
@@ -207,7 +253,7 @@ def query_controls(ctx: Ctx) -> None:
     st.session_state["failed"].setdefault(ctx.sigungu_cd, {}).update(res.failed_dongs)
     for b in queried:
         st.session_state["failed"][ctx.sigungu_cd].pop(b, None)
-    st.session_state[RUN] = {"sgg": ctx.sigungu_cd, "calls": res.api_calls, "quota": res.quota_stopped, "toast": True,
+    st.session_state[RUN] = {"sgg": ctx.sigungu_cd, "calls": res.api_calls, "quota": res.quota_stopped,
                              "failed": {b: (ctx.bjdong_names.get(b, b), why) for b, why in res.failed_dongs.items()}}
     st.session_state[EDIT] = False
     st.rerun()
@@ -217,8 +263,6 @@ def results_head(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
     """후보 건물 카드 맨 위: 마지막 조회 안내, 조회한 동 범위, 상태별 건수. 보여 줄 판정 결과와 그 동 목록을 돌려준다."""
     last = st.session_state.get(RUN)
     if last and last["sgg"] == ctx.sigungu_cd:
-        if last.pop("toast", False):
-            st.toast(f"건축물대장 조회 {last['calls']}회")
         if last["quota"]:
             st.error("건축물대장 하루 조회 허용량을 넘어 조회를 멈췄습니다. 받은 동까지만 판정했습니다. 나머지 동은 내일 다시 조회하세요.")
         elif still := {n: why for b, (n, why) in last["failed"].items() if b in st.session_state["failed"].get(ctx.sigungu_cd, {})}:  # 지금도 실패로 남은 동만
@@ -236,10 +280,12 @@ def results_head(ctx: Ctx) -> tuple[RegionResult | None, list[str]]:
         return res, view
 
     s = res.stats
-    cols = st.container(key="w3-counts").columns(5)
+    codes = [c for c in STATUS_ORDER if c in status_options(ctx.basis)]  # 조례만으로 찾으면 '조례만 충족'은 겹쳐 빼 둔다
+    cols = st.container(key="w3-counts").columns(1 + len(codes))
     cols[0].metric("총 건물 수", f"{s['TOTAL']:,}")
-    for c, code in zip(cols[1:], STATUS_ORDER):
-        c.metric(status_labels(ctx.basis)[code], f"{s[code]:,}")
+    labels = status_labels(ctx.basis)
+    for c, code in zip(cols[1:], codes):
+        c.metric(labels[code], f"{s[code]:,}")
     if ctx.test_mode:
         st.caption("시험용: 다른 지역 공고를 적용한 결과입니다.")
     return res, view
@@ -400,8 +446,8 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
     b1, b2, cap = st.columns([1, 1, 4], vertical_alignment="center")
     b1.button("전체 선택", key="map-select-all", on_click=_bulk_picks, args=(pks, True), disabled=not pks)
     b2.button("전체 해제", key="map-clear-all", on_click=_bulk_picks, args=(pks, False), disabled=not picks)
-    cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 고른 핀은 색이 남고 나머지는 회색이 됩니다. "
-                "여러 건물이면 그 핀이 모두 보이게 지도가 맞춰지고, 상세는 지도 아래 '선택한 건물' 탭에서 화살표로 옮겨 봅니다.")
+    cap.caption(f"지도에 표시 {len(picks & set(pks))}건. 건물을 하나 고르면 그 핀이 가운데 오도록 확대됩니다. "
+                "고르지 않은 핀은 회색이고, 상세는 지도 아래 '선택한 건물' 탭에서 화살표로 옮겨 봅니다.")
     _save_building_list(ctx, pks)
     st.markdown("**건물 목록**")
     table = _with_map_checks(result_table(df), picks)
@@ -414,8 +460,12 @@ def result_list(ctx: Ctx, res: RegionResult, view: list[str]) -> None:
         added = [pk for pk in pks if pk in now - before]
         picks.difference_update(before - now)
         picks.update(now)
-        if added:
-            focus_row(df, [pks.index(added[-1])])  # 마지막으로 체크한 건물로 지도 이동·상세
+        if len(added) == 1:
+            focus_row(df, [pks.index(added[0])])  # 하나 고르면 그 핀으로 확대·상세
+            st.session_state["map_zoom_seq"] = st.session_state.get("map_zoom_seq", 0) + 1
+        else:
+            st.session_state["map_zoom_seq"] = 0  # 한꺼번에 여러 건이면 그 핀이 모두 들어오게
+            st.session_state["map_focus"] = None
         st.rerun()  # 지도는 위에 이미 그려졌으므로, 바뀐 강조·이동을 보이려면 한 번 더 그린다
 
     with st.expander("분류하지 못한 구조·용도와 경고"):

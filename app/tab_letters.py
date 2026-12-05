@@ -137,11 +137,17 @@ def _picker(rows: pd.DataFrame) -> pd.DataFrame:
     choices: dict = st.session_state.setdefault("letter_choices", {})
     pks = targets.column(rows, targets.PK).tolist()
     st.caption("아래 버튼은 지금 조건에 맞는 건물 전체에 적용됩니다.")
-    with st.container(horizontal=True):
-        st.button("모두 선택", on_click=_bulk, args=(choices, pks, "include", True))
-        st.button("모두 해제", on_click=_bulk, args=(choices, pks, "include", False))
-        st.button("모두 문자", on_click=_bulk, args=(choices, pks, "method", targets.SMS))
-        st.button("모두 이메일", on_click=_bulk, args=(choices, pks, "method", targets.EMAIL))
+    pick, send = st.columns(2, gap="large")
+    with pick:
+        st.caption("보낼 건물")
+        with st.container(horizontal=True):
+            st.button("모두 선택", on_click=_bulk, args=(choices, pks, "include", True))
+            st.button("모두 해제", on_click=_bulk, args=(choices, pks, "include", False))
+    with send:
+        st.caption("보내는 방법")
+        with st.container(horizontal=True):
+            st.button("모두 문자", on_click=_bulk, args=(choices, pks, "method", targets.SMS))
+            st.button("모두 이메일", on_click=_bulk, args=(choices, pks, "method", targets.EMAIL))
 
     sig = hashlib.md5("|".join(pks).encode()).hexdigest()[:10]
     rng = st.text_input(
